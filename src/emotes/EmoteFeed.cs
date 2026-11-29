@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using Steamworks;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -80,6 +81,7 @@ public class EmoteFeed : MonoBehaviour
     int connectionGeneration;
 
     Action<Dictionary<string, object>> onSteamIdChanged;
+    Action<Dictionary<string, object>> onPlayerAdded;
     Action<Dictionary<string, object>> onClientStarted;
     Action<Dictionary<string, object>> onClientStopped;
 
@@ -107,9 +109,13 @@ public class EmoteFeed : MonoBehaviour
         }
 
         feed.onSteamIdChanged = msg => feed.Refresh(msg.TryGetValue("newSteamId", out object id) ? id?.ToString() : null);
+        // A player's steam id is set before they spawn, so the id-changed event never fires on
+        // clients for a join; the player-added event is what marks one.
+        feed.onPlayerAdded = msg => feed.Refresh(msg.TryGetValue("player", out object p) && p is Player player ? player.SteamId.Value.ToString() : null);
         feed.onClientStarted = _ => feed.OnClientStarted();
         feed.onClientStopped = _ => feed.OnClientStopped();
         EventManager.AddEventListener("Event_Everyone_OnPlayerSteamIdChanged", feed.onSteamIdChanged);
+        EventManager.AddEventListener("Event_Everyone_OnPlayerAdded", feed.onPlayerAdded);
         EventManager.AddEventListener("Event_OnClientStarted", feed.onClientStarted);
         EventManager.AddEventListener("Event_OnClientStopped", feed.onClientStopped);
 
@@ -125,6 +131,7 @@ public class EmoteFeed : MonoBehaviour
     public void Destroy()
     {
         EventManager.RemoveEventListener("Event_Everyone_OnPlayerSteamIdChanged", onSteamIdChanged);
+        EventManager.RemoveEventListener("Event_Everyone_OnPlayerAdded", onPlayerAdded);
         EventManager.RemoveEventListener("Event_OnClientStarted", onClientStarted);
         EventManager.RemoveEventListener("Event_OnClientStopped", onClientStopped);
         foreach (Texture2D sheet in sheets.Values)
@@ -226,6 +233,13 @@ public class EmoteFeed : MonoBehaviour
 
     void OnClientStopped()
     {
+        // The game delays this event to the end of the frame, so when switching servers the old
+        // connection's stop arrives after the new one started. Acting on it would wipe the new
+        // server's set and cancel its fetch.
+        if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsClient)
+        {
+            return;
+        }
         connectionGeneration++;
         serverSet = NewNameMap();
         AllowPersonal = true;

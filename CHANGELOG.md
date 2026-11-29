@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.3
+
+### Fixed
+- **Server emotes no longer disappear after switching servers.** Joining a new server straight from the server browser while still connected could drop that server's emote set, so its emotes showed as `:name:` unless they were also in the sender's own set.
+- **Emotes of players who join after you load right away.** Their set is now fetched when they join, so their first emote shows as an image instead of text.
+
 ## 2.5.2
 
 ### Added
