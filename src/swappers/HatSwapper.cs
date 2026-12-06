@@ -21,6 +21,9 @@ namespace ToasterReskinLoader.swappers
         private static readonly Dictionary<(ulong key, int slot), GameObject> spawnedHats = new();
         public const int SLOT_COUNT = 2;
 
+        // Shown on players with an active Toaster's Rink ban, when puckstats flags them
+        public const int DUNCE_CAP_ID = 16;
+
         private const string BUNDLE_NAME = "hats";
         private const string ASSET_PREFIX = "assets/toaster's rink/hats/";
         private const float HAT_Y_OFFSET = 3f;       // for prefab hats (party hat)
@@ -41,6 +44,7 @@ namespace ToasterReskinLoader.swappers
             public float YOffset;  // 0 = use default for type
             public float ZOffset;  // extra Z offset (closer/further from body)
             public bool Emissive;  // enable emission using the material's base color
+            public bool Hidden;    // never offered in the UI; only applied by the server (e.g. the dunce cap)
         }
 
         // Ordered list for UI dropdown.
@@ -64,6 +68,7 @@ namespace ToasterReskinLoader.swappers
             new HatDefinition { Id = 13, Name = "Extra Helmet",   AssetPath = ASSET_PREFIX + "extra_helmet.fbx" },
             new HatDefinition { Id = 14, Name = "Backup Stick",   AssetPath = ASSET_PREFIX + "backup_stick_torso.fbx", AttachToTorso = true, Scale = 120f, YOffset = 1.7f, ZOffset = -0.1f },
             new HatDefinition { Id = 15, Name = "Deltapoint",     AssetPath = ASSET_PREFIX + "deltapoint.fbx", AttachToStick = true, Scale = 100f, YOffset = -0.25f, ZOffset = 0f },
+            new HatDefinition { Id = DUNCE_CAP_ID, Name = "Dunce Cap", AssetPath = ASSET_PREFIX + "dunce_cap.fbx", Hidden = true, YOffset = 3.5f },
         };
 
         public static void Initialize()
@@ -290,6 +295,13 @@ namespace ToasterReskinLoader.swappers
                 if (hat != null) UnityEngine.Object.Destroy(hat);
                 spawnedHats.Remove((clientId, slot));
             }
+        }
+
+        public static bool IsHidden(int hatId)
+        {
+            foreach (var hat in AllHats)
+                if (hat.Id == hatId) return hat.Hidden;
+            return false;
         }
 
         public static string GetHatName(int hatId)

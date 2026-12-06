@@ -223,6 +223,8 @@ public static class AppearanceAPI
                     // Absent from servers that predate the second slot
                     hat2Id = (int?)obj["hat2_id"] ?? 0,
                     hairId = (int)obj["hair_id"],
+                    // Absent unless the player has an active ban and the admin kill switch is on
+                    dunce = (bool?)obj["dunce"] ?? false,
                 };
             }
         }
@@ -622,7 +624,7 @@ public static class AppearanceAPI
                     HatSwapper.AttachToPlayer(player, data.HatInSlot(slot), slot);
             }
 
-            Plugin.LogDebug($"[AppearanceAPI] Applied appearance to {username}: body={data.bodyType}, hat={data.hatId}, hat2={data.hat2Id}");
+            Plugin.LogDebug($"[AppearanceAPI] Applied appearance to {username}: body={data.bodyType}, hat={data.hatId}, hat2={data.hat2Id}, dunce={data.dunce}");
         }
         catch (Exception e)
         {
@@ -856,7 +858,7 @@ public static class AppearanceAPI
     public static void NotifyUnlocksChanged() => OnUnlocksChanged?.Invoke();
 
     /// <summary>Returns true if the local player owns the given hat.</summary>
-    public static bool IsHatUnlocked(int hatId) => hatId == 0 || UnlockedHatIds.Contains(hatId);
+    public static bool IsHatUnlocked(int hatId) => hatId == 0 || (UnlockedHatIds.Contains(hatId) && !HatSwapper.IsHidden(hatId));
 
     private static void FetchLocalPlayerUnlocks()
     {
@@ -1034,7 +1036,14 @@ public static class AppearanceAPI
         public int hatId;
         public int hat2Id;
         public int hairId;
+        public bool dunce;
 
-        public int HatInSlot(int slot) => slot == 0 ? hatId : hat2Id;
+        // Only used for other players: a flagged player's own client keeps their real hats
+        public int HatInSlot(int slot)
+        {
+            if (dunce)
+                return slot == 0 ? HatSwapper.DUNCE_CAP_ID : 0;
+            return slot == 0 ? hatId : hat2Id;
+        }
     }
 }
