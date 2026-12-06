@@ -5,7 +5,7 @@
 # makes it longer (1.6 was tried as a long variant and dropped).
 # Beards are laid out in head .blend units (front +Y, z 0 = bottom of the head; measured face
 # front y ~0.81 at the chin, 1.26 at the mouth, 1.44 at z 1.5) and converted to hat space for
-# the default 3.7 offset. The hat is built in hat space for YOffset 3.1, like santa_hat.
+# the default 3.7 offset. The hat is built in hat space for YOffset 3.1.
 # Preview with tools/hats/test_head.py.
 
 import bpy, bmesh, math, os, random, sys
