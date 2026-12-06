@@ -573,7 +573,7 @@ public static class PlayerCustomizationSection
         container.Add(row);
     }
 
-    private static void ApplyToLockerRoom(bool syncToServer = true)
+    internal static void ApplyToLockerRoom(bool syncToServer = true)
     {
         if (!ChangingRoomHelper.IsInMainMenu()) return;
 

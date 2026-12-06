@@ -808,6 +808,20 @@ public static class AppearanceAPI
                 }
             }
 
+            // Seasonal hats, granted for playing on Toaster's Rink during their month
+            var eventHats = resp["event_hats"] as JArray;
+            if (eventHats != null && eventHats.Count > 0)
+            {
+                foreach (var hat in eventHats)
+                {
+                    UnlockedHatIds.Add((int)hat["id"]);
+                    Plugin.Log($"[AppearanceAPI] Seasonal hat unlocked: {(string)hat["name"]} (id={(int)hat["id"]})");
+                }
+
+                string hatList = string.Join(", ", eventHats.Select(h => (string)h["name"]));
+                ShowToast("TRL", $"TRL: Thanks for playing on Toaster's Rink! You unlocked: {hatList}");
+            }
+
             if (hatSlotUnlocked)
             {
                 Plugin.Log($"[AppearanceAPI] Second hat slot unlocked at level {level}");

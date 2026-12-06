@@ -24,6 +24,10 @@ namespace ToasterReskinLoader.swappers
         // Shown on players with an active Toaster's Rink ban, when puckstats flags them
         public const int DUNCE_CAP_ID = 16;
 
+        // TEMP: live placement tuning (HATY / HATZ <id> <value> codes), keyed by hat id
+        public static readonly Dictionary<int, float> DebugYOffset = new();
+        public static readonly Dictionary<int, float> DebugZOffset = new();
+
         private const string BUNDLE_NAME = "hats";
         private const string ASSET_PREFIX = "assets/toaster's rink/hats/";
         private const float HAT_Y_OFFSET = 3f;       // for prefab hats (party hat)
@@ -69,6 +73,10 @@ namespace ToasterReskinLoader.swappers
             new HatDefinition { Id = 14, Name = "Backup Stick",   AssetPath = ASSET_PREFIX + "backup_stick_torso.fbx", AttachToTorso = true, Scale = 120f, YOffset = 1.7f, ZOffset = -0.1f },
             new HatDefinition { Id = 15, Name = "Deltapoint",     AssetPath = ASSET_PREFIX + "deltapoint.fbx", AttachToStick = true, Scale = 100f, YOffset = -0.25f, ZOffset = 0f },
             new HatDefinition { Id = DUNCE_CAP_ID, Name = "Dunce Cap", AssetPath = ASSET_PREFIX + "dunce_cap.fbx", Hidden = true, YOffset = 3.5f },
+            new HatDefinition { Id = 17, Name = "Santa Hat",      AssetPath = ASSET_PREFIX + "santa_hat.fbx", YOffset = 3.1f },
+            new HatDefinition { Id = 18, Name = "Santa Beard",    AssetPath = ASSET_PREFIX + "santa_beard.fbx" },
+            new HatDefinition { Id = 19, Name = "Santa Hat (Floppy)", AssetPath = ASSET_PREFIX + "santa_hat_floppy.fbx", YOffset = 3.1f },
+            new HatDefinition { Id = 20, Name = "Santa Beard (Bushy)", AssetPath = ASSET_PREFIX + "santa_beard_full.fbx" },
         };
 
         public static void Initialize()
@@ -327,6 +335,10 @@ namespace ToasterReskinLoader.swappers
                 yOffset = role == PlayerRole.Goalie ? def.YOffset * 2f : def.YOffset;
             else
                 yOffset = def.YOffset != 0 ? def.YOffset : (def.IsPrefab ? HAT_Y_OFFSET : FBX_Y_OFFSET);
+            if (DebugYOffset.TryGetValue(def.Id, out float debugY))
+                yOffset = debugY;
+            if (DebugZOffset.TryGetValue(def.Id, out float debugZ))
+                def.ZOffset = debugZ;
             float yRot = def.IsPrefab ? 0f : 180f;
             Quaternion rotation;
             if (def.AttachToStick)
