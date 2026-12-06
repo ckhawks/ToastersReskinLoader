@@ -105,87 +105,38 @@ public static class ReskinManagerMenu
     // Section name -> its sidebar button, so selection restyling works regardless of grouping.
     private static readonly Dictionary<string, Button> sectionButtons = new();
 
-    public static void Show()
+    // True while the menu is open. Drives ReskinManagerMenuView.ShouldBeVisible and the
+    // ShouldBeVisible postfixes at the bottom of this file that hide the game screens the
+    // menu covers.
+    public static bool IsOpen { get; private set; }
+
+    private static ReskinManagerMenuView view;
+
+    // b1494 views have no Show()/Hide(), and UIManager recomputes UIState (mouse, game-input
+    // blocking) every frame from the registered views, so the menu is a UIView of its own:
+    // it frees the mouse while visible, is offered Escape (HandleCancel), and is re-attached
+    // to the new root after a UI reload. Registering only queues the attach; UIManager does it
+    // once its RootVisualElement exists.
+    public static void EnsureView()
     {
-        // If we're in main menu, hide main menu
-        // If we're in game, hide pause menu
-        
-        if (rootContainer == null)
-        {
-            Create();
-        }
-        else
-        {
-            CreateContentForSection(selectedSectionIndex);
-        }
-        rootContainer.visible = true;
-        rootContainer.enabledSelf = true;
-        rootContainer.style.display = DisplayStyle.Flex;
-        mainContainer.visible = true;
-        mainContainer.enabledSelf = true;
-        mainContainer.style.display = DisplayStyle.Flex;
-
-
-        if (ChangingRoomHelper.IsInMainMenu())
-        {
-            if (MonoBehaviourSingleton<UIManager>.Instance != null)
-            {
-                MonoBehaviourSingleton<UIManager>.Instance.MainMenu.Hide();
-                MonoBehaviourSingleton<UIManager>.Instance.Footer.Hide();
-            }
-
-            ChangingRoomHelper.ShowBaseFocus();
-        }
-        else
-        {
-            MonoBehaviourSingleton<UIManager>.Instance?.PauseMenu.Hide();
-            MonoBehaviourSingleton<UIManager>.Instance?.GameState.Hide();
-            // Keep minimap visible if on the User Interface tab (for previewing minimap settings)
-            // but not in the main menu where the minimap doesn't exist
-            if (sections[selectedSectionIndex] != "Minimap" || ChangingRoomHelper.IsInMainMenu())
-                MonoBehaviourSingleton<UIManager>.Instance?.Minimap.Hide();
-        }
-
-        // Tell the game's state system that the mouse should be visible
-        GlobalStateManager.SetUIState(new Dictionary<string, object> { { "isMouseRequired", true } });
+        if (view != null) return;
+        var go = new GameObject("TRL_ReskinManagerView");
+        Object.DontDestroyOnLoad(go);
+        view = go.AddComponent<ReskinManagerMenuView>();
+        UIManager.RegisterView(view);
     }
 
-    public static void Hide()
+    // Called from ReskinManagerMenuView.ResolveView on every attach, with the current UI root.
+    // Builds only the empty full-screen host; the menu itself is built on first Show.
+    internal static VisualElement AttachTo(VisualElement uiRoot)
     {
-        // If we're in game, show pause menu
-        // If we're in main menu, show main menu
-        if (rootContainer == null) Create();
-        PuckPreview.Hide();
-        mainContainer.visible = false;
-        mainContainer.enabledSelf = false;
-        mainContainer.style.display = DisplayStyle.None;
-        rootContainer.visible = false;
-        rootContainer.enabledSelf = false;
-        rootContainer.style.display = DisplayStyle.None;
+        rootContainer?.RemoveFromHierarchy();
+        mainContainer = null;
+        sidebarScrollView = null;
+        contentScrollViewContent = null;
 
-
-        if (ChangingRoomHelper.IsInMainMenu())
-        {
-            if (MonoBehaviourSingleton<UIManager>.Instance != null)
-            {
-                MonoBehaviourSingleton<UIManager>.Instance.MainMenu.Show();
-                MonoBehaviourSingleton<UIManager>.Instance.Footer.Show();
-            }
-
-            ChangingRoomHelper.Unfocus();
-            ChangingRoomHelper.ResetPreviewContext();
-        }
-        else
-        {
-            MonoBehaviourSingleton<UIManager>.Instance?.PauseMenu.Show();
-            MonoBehaviourSingleton<UIManager>.Instance?.GameState.Show();
-            MonoBehaviourSingleton<UIManager>.Instance?.Minimap.Show();
-        }
-    }
-
-    public static void Create()
-    {
         rootContainer = new VisualElement();
+        rootContainer.name = "TRLReskinManager";
         rootContainer.style.position = Position.Absolute;
         rootContainer.style.left = 0;
         rootContainer.style.top = 0;
@@ -195,7 +146,81 @@ public static class ReskinManagerMenu
         rootContainer.style.alignItems = Align.Center;
         rootContainer.style.justifyContent = Justify.FlexStart;
         rootContainer.pickingMode = PickingMode.Ignore;
-        
+        uiRoot.Add(rootContainer);
+
+        if (IsOpen)
+        {
+            Create();
+            ApplyOpenStyle(true);
+        }
+        else
+        {
+            ApplyOpenStyle(false);
+        }
+        return rootContainer;
+    }
+
+    private static void ApplyOpenStyle(bool open)
+    {
+        if (rootContainer != null)
+        {
+            rootContainer.visible = open;
+            rootContainer.enabledSelf = open;
+            rootContainer.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+        if (mainContainer != null)
+        {
+            mainContainer.visible = open;
+            mainContainer.enabledSelf = open;
+            mainContainer.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+    }
+
+    public static void Show()
+    {
+        // The game screens behind the menu (main menu + footer, or pause menu + game state +
+        // minimap in game) hide themselves through the ShouldBeVisible postfixes while IsOpen,
+        // and the menu view frees the mouse while visible.
+        IsOpen = true;
+        EnsureView();
+
+        if (rootContainer != null)
+        {
+            if (mainContainer == null)
+            {
+                Create();
+            }
+            else
+            {
+                CreateContentForSection(selectedSectionIndex);
+            }
+            ApplyOpenStyle(true);
+        }
+
+        if (ChangingRoomHelper.IsInMainMenu())
+        {
+            ChangingRoomHelper.ShowBaseFocus();
+        }
+    }
+
+    public static void Hide()
+    {
+        // Screen navigation was never changed, so clearing IsOpen brings back whatever the
+        // menu covered: the main menu, or the pause menu in game.
+        IsOpen = false;
+        PuckPreview.Hide();
+        ApplyOpenStyle(false);
+
+        if (ChangingRoomHelper.IsInMainMenu())
+        {
+            ChangingRoomHelper.Unfocus();
+            ChangingRoomHelper.ResetPreviewContext();
+        }
+    }
+
+    // Builds the menu into rootContainer (created by AttachTo).
+    public static void Create()
+    {
         mainContainer = new VisualElement();
         mainContainer.style.backgroundColor = new StyleColor(new Color(0.196f, 0.196f,0.196f, 1));
         mainContainer.style.marginLeft = new StyleLength(new Length(40));
@@ -396,9 +421,6 @@ public static class ReskinManagerMenu
         bottomRow.Add(closeButton);
         mainContainer.Add(bottomRow);
         rootContainer.Add(mainContainer);
-        rootContainer.visible = false;
-        rootContainer.enabledSelf = false;
-        MonoBehaviourSingleton<UIManager>.Instance.RootVisualElement.Add(rootContainer);
         return;
 
         static void CloseButtonClickHandler(ClickEvent evt)
@@ -537,19 +559,8 @@ public static class ReskinManagerMenu
         int oldSectionIndex = selectedSectionIndex;
         selectedSectionIndex = sectionIndex;
 
-        // Show minimap when on the User Interface tab so the user can preview changes
-        // (only in-game — minimap doesn't exist in the main menu)
-        if (!ChangingRoomHelper.IsInMainMenu())
-        {
-            var minimap = MonoBehaviourSingleton<UIManager>.Instance?.Minimap;
-            if (minimap != null)
-            {
-                if (sections[sectionIndex] == "Minimap")
-                    minimap.Show();
-                else if (sections[oldSectionIndex] == "Minimap")
-                    minimap.Hide();
-            }
-        }
+        // The minimap shows itself on the Minimap tab so the user can preview changes
+        // (in game only): see UIMinimapShouldBeVisiblePatch, which reads selectedSectionIndex.
 
         CreateContentForSection(sectionIndex);
 
@@ -771,59 +782,103 @@ public static class ReskinManagerMenu
         return row;
     }
 
-    // Make it so that if Reskin menu is open, pressing Escape closes it
-    [HarmonyPatch(typeof(UIManager), "OnPauseActionPerformed")]
-    private static class UIManagerOnPauseActionPerformedPatch
+    // Escape: UINavigator offers the cancel to every view's HandleCancel before navigating
+    // (b1494 moved OnPauseActionPerformed off UIManager), so ReskinManagerMenuView consumes it
+    // while the menu is open. Hide() then lets the pause menu reappear in game, as before.
+    //
+    // The old UIAnnouncements.Show postfix that re-forced the mouse during game-phase changes
+    // is gone: UIState.IsMouseRequired is recomputed every frame from the views, and the menu
+    // view requires the mouse for as long as it is visible.
+
+    // While the menu is open, hide the game screens it covers (it used to Hide() them on open
+    // and Show() them on close). Each type below declares its own ShouldBeVisible override.
+
+    private static bool IsMinimapPreviewSection =>
+        selectedSectionIndex >= 0
+        && selectedSectionIndex < sections.Length
+        && sections[selectedSectionIndex] == "Minimap";
+
+    [HarmonyPatch(typeof(UIMainMenu), "ShouldBeVisible", MethodType.Getter)]
+    private static class UIMainMenuShouldBeVisiblePatch
     {
-        [HarmonyPrefix]
-        static bool Prefix(UIManager __instance, InputAction.CallbackContext context)
+        [HarmonyPostfix]
+        static void Postfix(ref bool __result)
         {
-            if (rootContainer == null) return true;
-
-            if (rootContainer.visible || rootContainer.enabledSelf || rootContainer.style.display == DisplayStyle.Flex)
-            {
-                Hide();
-
-                if (GlobalStateManager.UIState.Phase == UIPhase.Playing)
-                {
-                    MonoBehaviourSingleton<UIManager>.Instance.PauseMenu.Toggle();
-                }
-
-                return false;
-            }
-
-            return true;
+            if (IsOpen) __result = false;
         }
     }
 
-    // NOTE: ReplayManagerController no longer has Event_OnGamePhaseChanged in b310.
-    // The UIAnnouncements Show/Hide patches below handle keeping the cursor visible during game phase changes.
-
-    // NOTE: UIAnnouncements.Hide is inherited from UIView and not overridden,
-    // so Harmony can't patch it on UIAnnouncements directly. Only Show is overridden.
-
-    [HarmonyPatch(typeof(UIAnnouncements), nameof(UIAnnouncements.Show))]
-    private static class UIAnnouncementsShowPatch
+    [HarmonyPatch(typeof(UIFooter), "ShouldBeVisible", MethodType.Getter)]
+    private static class UIFooterShouldBeVisiblePatch
     {
         [HarmonyPostfix]
-        static void Postfix(UIAnnouncements __instance)
+        static void Postfix(ref bool __result)
         {
-            try
-            {
-                if (rootContainer == null) return;
-
-                if (rootContainer.visible || rootContainer.enabledSelf || rootContainer.style.display == DisplayStyle.Flex)
-                {
-                    if (GlobalStateManager.UIState.Phase == UIPhase.Playing)
-                    {
-                        GlobalStateManager.SetUIState(new Dictionary<string, object> { { "isMouseRequired", true } });
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                Plugin.LogError($"Error while handling UIAnnouncementsShowPatch postfix: {e}");
-            }
+            if (IsOpen) __result = false;
         }
+    }
+
+    [HarmonyPatch(typeof(UIPauseMenu), "ShouldBeVisible", MethodType.Getter)]
+    private static class UIPauseMenuShouldBeVisiblePatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(ref bool __result)
+        {
+            if (IsOpen) __result = false;
+        }
+    }
+
+    [HarmonyPatch(typeof(UIGameState), "ShouldBeVisible", MethodType.Getter)]
+    private static class UIGameStateShouldBeVisiblePatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(ref bool __result)
+        {
+            if (IsOpen) __result = false;
+        }
+    }
+
+    // Hidden behind the menu, except on the Minimap tab in game, where it is forced on so
+    // the user can preview minimap settings (the old code called minimap.Show() there).
+    [HarmonyPatch(typeof(UIMinimap), "ShouldBeVisible", MethodType.Getter)]
+    private static class UIMinimapShouldBeVisiblePatch
+    {
+        [HarmonyPostfix]
+        static void Postfix(ref bool __result)
+        {
+            if (!IsOpen) return;
+            __result = IsMinimapPreviewSection && GlobalStateManager.UIPhase == UIPhase.Playing;
+        }
+    }
+}
+
+// The Reskin Manager as a b1494 UIView (see ReskinManagerMenu.EnsureView).
+public class ReskinManagerMenuView : UIView
+{
+    protected override string ViewName => "TRLReskinManagerView";
+
+    protected override bool ShouldBeVisible => ReskinManagerMenu.IsOpen;
+
+    // Keep chat / scoreboard / game input from reacting while the menu is up.
+    public override bool BlocksGameInput => IsVisible;
+
+    public override void Awake()
+    {
+        base.Awake();
+        // Frees the mouse (UIState.IsMouseRequired) while the menu is visible.
+        InputCapture = UIInputCapture.WhileVisible;
+    }
+
+    protected override VisualElement ResolveView(VisualElement root)
+    {
+        return ReskinManagerMenu.AttachTo(root);
+    }
+
+    // Escape closes the menu instead of navigating the game's screens.
+    protected override bool HandleCancel()
+    {
+        if (!ReskinManagerMenu.IsOpen) return false;
+        ReskinManagerMenu.Hide();
+        return true;
     }
 }

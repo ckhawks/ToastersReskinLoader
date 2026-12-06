@@ -139,7 +139,7 @@ namespace ToasterReskinLoader.swappers
 
             if (helmetRenderer == null)
             {
-                Plugin.LogDebug($"Could not find helmet renderer for {player.Username.Value}");
+                Plugin.LogDebug($"Could not find helmet renderer for {player.Username}");
                 return;
             }
 
@@ -165,7 +165,7 @@ namespace ToasterReskinLoader.swappers
 
             if (maskRenderer == null)
             {
-                Plugin.LogDebug($"Could not find mask renderer for {player.Username.Value}");
+                Plugin.LogDebug($"Could not find mask renderer for {player.Username}");
                 return;
             }
 
@@ -191,7 +191,7 @@ namespace ToasterReskinLoader.swappers
 
             if (cageRenderer == null)
             {
-                Plugin.LogDebug($"Could not find cage renderer for {player.Username.Value}");
+                Plugin.LogDebug($"Could not find cage renderer for {player.Username}");
                 return;
             }
 
@@ -215,7 +215,7 @@ namespace ToasterReskinLoader.swappers
         // Updates headgear for all players on a team
         private static void UpdateTeamHeadgear(PlayerTeam team)
         {
-            var players = PlayerManager.Instance.GetPlayersByTeam(team);
+            var players = PlayerRegistry.GetPlayersByTeam(team);
             foreach (Player player in players)
             {
                 if (player.Role == PlayerRole.Goalie)

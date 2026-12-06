@@ -248,7 +248,12 @@ namespace ToasterReskinLoader.diagnostics
             if (onComplete != null)
                 downloadCallbacks[itemId] = onComplete;
 
-            if (!SteamWorkshopManager.DownloadItem(itemId))
+            // SteamWorkshopManager.DownloadItem is private since b1494; it was a
+            // thin wrapper over this call (high priority, client UGC). Vanilla's
+            // own DownloadItemResult_t handler still raises
+            // SteamWorkshopItemDownloaded, so the mod list refreshes as before.
+            if (!ulong.TryParse(itemId, out ulong parsedId)
+                || !SteamUGC.DownloadItem(new PublishedFileId_t(parsedId), true))
             {
                 downloadCallbacks.Remove(itemId);
                 onComplete?.Invoke(false, "DownloadItem returned false");

@@ -51,16 +51,16 @@ public static class TeamColorSwapper
     }
 
     /// <summary>
-    /// The game's vanilla team color, parsed from <see cref="Constants"/>. Use as a
+    /// The game's vanilla team color, parsed from <see cref="PlayerConstants"/>. Use as a
     /// fallback wherever team coloring is wanted but the user's custom colors are off.
     /// </summary>
     public static Color GetDefaultTeamColor(PlayerTeam team)
     {
         string hex = team switch
         {
-            PlayerTeam.Blue => Constants.TEAM_BLUE_COLOR,
-            PlayerTeam.Red => Constants.TEAM_RED_COLOR,
-            _ => Constants.TEAM_SPECTATOR_COLOR
+            PlayerTeam.Blue => PlayerConstants.TEAM_BLUE_COLOR,
+            PlayerTeam.Red => PlayerConstants.TEAM_RED_COLOR,
+            _ => PlayerConstants.TEAM_SPECTATOR_COLOR
         };
         return ColorUtility.TryParseHtmlString(hex, out var c) ? c : Color.white;
     }
@@ -73,49 +73,25 @@ public static class TeamColorSwapper
     {
         try
         {
-            var uiManager = MonoBehaviourSingleton<UIManager>.Instance;
+            var uiManager = core.GameSingleton<UIManager>.Instance;
             if (uiManager == null) return;
 
-            // Refresh minimap
-            var minimap = uiManager.Minimap;
+            // Refresh minimap. b1494: views are components on the UIManager object
+            // and rows live in KeyedElementLists.
+            var minimap = uiManager.GetComponent<UIMinimap>();
             if (minimap != null)
             {
-                var mapField = typeof(UIMinimap).GetField("playerBodyVisualElementMap",
-                    BindingFlags.Instance | BindingFlags.NonPublic);
-                // B1117: playerBodyVisualElementMap is a (Root, Body) tuple dict; the cached
-                // Body is the arrow element we tint.
-                var map = (Dictionary<PlayerBody, (VisualElement Root, VisualElement Body)>)mapField?.GetValue(minimap);
-                if (map != null)
+                MinimapSwapper.ForEachPlayerRow(minimap, (body, root) =>
                 {
-                    var profile = ReskinProfileManager.currentProfile;
-                    foreach (var kvp in map)
-                    {
-                        if (!kvp.Key || !kvp.Key.Player) continue;
-
-                        // Local player icon color is handled by MinimapSwapper
-                        if (profile != null && (core.Settings.Current?.localPlayerMinimapIconEnabled ?? false) && kvp.Key.Player.IsLocalPlayer)
-                            continue;
-
-                        Color? c = GetOverrideColor(kvp.Key.Player.Team);
-                        VisualElement bodyEl = kvp.Value.Body;
-                        if (bodyEl != null)
-                        {
-                            if (c != null)
-                                bodyEl.style.unityBackgroundImageTintColor = c.Value;
-                            else
-                                bodyEl.style.unityBackgroundImageTintColor = StyleKeyword.Null;
-                        }
-                    }
-                }
+                    if (!body || !body.Player) return;
+                    ApplyMinimapPlayerTint(root, body.Player);
+                });
 
                 // Minimap sticks — vanilla colors the .minimapStick via a team background-color;
                 // override it with the owning player's custom team color (or hand it back on null).
-                var stickField = typeof(UIMinimap).GetField("stickVisualElementMap",
-                    BindingFlags.Instance | BindingFlags.NonPublic);
-                var stickMap = (Dictionary<Stick, VisualElement>)stickField?.GetValue(minimap);
-                if (stickMap != null)
+                if (_minimapStickRowsField?.GetValue(minimap) is KeyedElementList<Stick, VisualElement> stickRows)
                 {
-                    foreach (var kvp in stickMap)
+                    foreach (var kvp in stickRows)
                     {
                         if (!kvp.Key || !kvp.Key.Player || kvp.Value == null) continue;
                         Color? c = GetOverrideColor(kvp.Key.Player.Team);
@@ -125,32 +101,14 @@ public static class TeamColorSwapper
                 }
             }
 
-            // Refresh tab scoreboard
+            // Refresh tab scoreboard: UpdateAll re-runs UpdatePlayerRow (and our
+            // postfix) for every row.
             var scoreboard = uiManager.GetComponent<UIScoreboard>();
-            if (scoreboard != null)
-            {
-                var mapField = typeof(UIScoreboard).GetField("playerVisualElementMap",
-                    BindingFlags.Instance | BindingFlags.NonPublic);
-                var map = (Dictionary<Player, VisualElement>)mapField?.GetValue(scoreboard);
-                if (map != null)
-                {
-                    foreach (var kvp in map)
-                    {
-                        if (!kvp.Key) continue;
-                        Color? c = GetOverrideColor(kvp.Key.Team);
-                        VisualElement playerEl = kvp.Value.Q("Player");
-                        if (playerEl != null)
-                        {
-                            if (c != null)
-                                playerEl.style.backgroundColor = c.Value;
-                            else
-                                playerEl.style.backgroundColor = StyleKeyword.Null;
-                        }
-                    }
-                }
-            }
+            if (scoreboard != null && _scoreboardRowsField?.GetValue(scoreboard) is TableRows<Player> playerRows)
+                playerRows.UpdateAll();
+
             // Refresh score HUD text colors
-            var gameState = uiManager.GameState;
+            var gameState = uiManager.GetComponent<UIGameState>();
             if (gameState != null)
             {
                 var blueField = typeof(UIGameState).GetField("blueScoreLabel",
@@ -180,44 +138,55 @@ public static class TeamColorSwapper
     // Structure: Player > Body > Local, NumberLabel
     // The team color is on the Body child, not on Player itself.
 
-    [HarmonyPatch(typeof(UIMinimap), nameof(UIMinimap.StylePlayer))]
-    public static class MinimapStylePlayerPatch
+    private static readonly FieldInfo _minimapStickRowsField = typeof(UIMinimap)
+        .GetField("stickRows", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static readonly FieldInfo _scoreboardRowsField = typeof(UIScoreboard)
+        .GetField("playerRows", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static void ApplyMinimapPlayerTint(VisualElement root, Player player)
     {
-        static readonly FieldInfo _mapField = typeof(UIMinimap)
-            .GetField("playerBodyVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
+        // Local player icon color is handled by MinimapSwapper
+        var profile = ReskinProfileManager.currentProfile;
+        if (profile != null && (core.Settings.Current?.localPlayerMinimapIconEnabled ?? false) && player.IsLocalPlayer)
+            return;
+
+        // Tint the Body child, which is the actual arrow icon.
+        VisualElement bodyEl = root?.Q("Body");
+        if (bodyEl == null) return;
+
+        // Blue/Red (override on) get a custom tint; every other case must
+        // actively clear our inline tint so vanilla's team class owns the
+        // icon again, otherwise a player who left Red/Blue keeps the stale
+        // color (inline beats the USS class).
+        Color? c = GetOverrideColor(player.Team);
+        StyleColor target = c != null
+            ? new StyleColor(c.Value)
+            : new StyleColor(StyleKeyword.Null);
+        bodyEl.schedule.Execute(() =>
+        {
+            bodyEl.style.unityBackgroundImageTintColor = target;
+        });
+    }
+
+    // b1494: UIMinimap.StylePlayer is gone; the private UpdatePlayer(PlayerBody,
+    // PlayerRow) runs when a row is added and on every minimap Render. PlayerRow
+    // is a private struct, so it is taken as a boxed object.
+    [HarmonyPatch(typeof(UIMinimap), "UpdatePlayer")]
+    public static class MinimapUpdatePlayerPatch
+    {
+        static PropertyInfo _rootProp;
 
         [HarmonyPostfix]
-        public static void Postfix(UIMinimap __instance, PlayerBody playerBody)
+        public static void Postfix(PlayerBody playerBody, object row)
         {
             try
             {
-                if (!playerBody || !playerBody.Player) return;
+                if (!playerBody || !playerBody.Player || row == null) return;
 
-                var profile = ReskinProfileManager.currentProfile;
-
-                // Local player icon color takes priority over team color
-                if (profile != null && (core.Settings.Current?.localPlayerMinimapIconEnabled ?? false) && playerBody.Player.IsLocalPlayer)
-                    return;
-
-                var map = (Dictionary<PlayerBody, (VisualElement Root, VisualElement Body)>)_mapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(playerBody)) return;
-
-                // B1117: tint the cached Body child, which is the actual arrow icon.
-                VisualElement bodyEl = map[playerBody].Body;
-                if (bodyEl == null) return;
-
-                // Blue/Red (override on) get a custom tint; every other case must
-                // actively clear our inline tint so vanilla's team class owns the
-                // icon again, otherwise a player who left Red/Blue keeps the stale
-                // color (inline beats the USS class). Mirrors RefreshAll.
-                Color? c = GetOverrideColor(playerBody.Player.Team);
-                StyleColor target = c != null
-                    ? new StyleColor(c.Value)
-                    : new StyleColor(StyleKeyword.Null);
-                bodyEl.schedule.Execute(() =>
-                {
-                    bodyEl.style.unityBackgroundImageTintColor = target;
-                });
+                _rootProp ??= row.GetType().GetProperty("Root", BindingFlags.Instance | BindingFlags.Public);
+                var root = _rootProp?.GetValue(row) as VisualElement;
+                ApplyMinimapPlayerTint(root, playerBody.Player);
             }
             catch (Exception e)
             {
@@ -226,26 +195,17 @@ public static class TeamColorSwapper
         }
     }
 
-    // Minimap sticks are colored on add (vanilla sets a team background-color in AddStick); override
-    // with the owning player's custom team color.
-    [HarmonyPatch(typeof(UIMinimap), nameof(UIMinimap.AddStick))]
-    public static class MinimapAddStickPatch
+    // Minimap sticks: vanilla sets a team class in the private UpdateStick (b1235:
+    // AddStick); override with the owning player's custom team color.
+    [HarmonyPatch(typeof(UIMinimap), "UpdateStick")]
+    public static class MinimapUpdateStickPatch
     {
-        static readonly FieldInfo _stickMapField = typeof(UIMinimap)
-            .GetField("stickVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
-
         [HarmonyPostfix]
-        public static void Postfix(UIMinimap __instance, Stick stick)
+        public static void Postfix(Stick stick, VisualElement stickElement)
         {
             try
             {
-                if (!stick || !stick.Player) return;
-
-                var map = (Dictionary<Stick, VisualElement>)_stickMapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(stick)) return;
-
-                VisualElement stickEl = map[stick];
-                if (stickEl == null) return;
+                if (!stick || !stick.Player || stickElement == null) return;
 
                 // Custom color for Blue/Red, else clear our inline background so
                 // vanilla's .minimapStick team class takes back over. Mirrors
@@ -254,7 +214,7 @@ public static class TeamColorSwapper
                 StyleColor target = c != null
                     ? new StyleColor(c.Value)
                     : new StyleColor(StyleKeyword.Null);
-                stickEl.schedule.Execute(() => stickEl.style.backgroundColor = target);
+                stickElement.schedule.Execute(() => stickElement.style.backgroundColor = target);
             }
             catch (Exception e)
             {
@@ -264,41 +224,34 @@ public static class TeamColorSwapper
     }
 
     // ── Tab Scoreboard ───────────────────────────────────────────────────
-    // Structure: Player has bg=(0.25,0.25,0.25) - override with team color
+    // b1494: the scoreboard is a Table; each player is a row element that gets
+    // the team class in the private static UpdatePlayerRow(Player, VisualElement)
+    // (b1235: StylePlayer on a "Player" child). Override the row background.
 
-    [HarmonyPatch(typeof(UIScoreboard), nameof(UIScoreboard.StylePlayer))]
-    public static class ScoreboardStylePlayerPatch
+    [HarmonyPatch(typeof(UIScoreboard), "UpdatePlayerRow")]
+    public static class ScoreboardUpdatePlayerRowPatch
     {
-        static readonly FieldInfo _mapField = typeof(UIScoreboard)
-            .GetField("playerVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
-
         [HarmonyPostfix]
-        public static void Postfix(UIScoreboard __instance, Player player)
+        public static void Postfix(Player player, VisualElement row)
         {
             try
             {
-                if (!player) return;
-
-                var map = (Dictionary<Player, VisualElement>)_mapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(player)) return;
-
-                VisualElement playerEl = map[player].Q("Player");
-                if (playerEl == null) return;
+                if (!player || row == null) return;
 
                 // Blue/Red (with the per-team override on) get a custom inline
                 // background; every other case — Spectator/None, or the override
                 // off — must actively clear our inline color so vanilla's USS team
-                // class (.teamNone/.teamSpectator) owns the row again. Returning
-                // early on the null path leaves a player who left Red/Blue for
-                // Spectator stuck with the stale custom color, because an inline
-                // style always wins over the USS class. Mirrors RefreshAll.
+                // class owns the row again. Returning early on the null path
+                // leaves a player who left Red/Blue for Spectator stuck with the
+                // stale custom color, because an inline style always wins over the
+                // USS class. Mirrors RefreshAll.
                 Color? c = GetOverrideColor(player.Team);
                 StyleColor target = c != null
                     ? new StyleColor(c.Value)
                     : new StyleColor(StyleKeyword.Null);
-                playerEl.schedule.Execute(() =>
+                row.schedule.Execute(() =>
                 {
-                    playerEl.style.backgroundColor = target;
+                    row.style.backgroundColor = target;
                 });
             }
             catch (Exception e)
@@ -309,26 +262,23 @@ public static class TeamColorSwapper
     }
 
     // ── Position Select ──────────────────────────────────────────────────
-    // The Position element uses a tinted background image (circle sprite)
+    // The Position element uses a tinted background image (circle sprite).
+    // b1494: StylePosition is gone; the private UpdatePosition(PlayerPosition,
+    // VisualElement) styles each row when added and on every Render.
 
-    [HarmonyPatch(typeof(UIPositionSelect), nameof(UIPositionSelect.StylePosition))]
-    public static class PositionSelectStylePatch
+    [HarmonyPatch(typeof(UIPositionSelect), "UpdatePosition")]
+    public static class PositionSelectUpdatePatch
     {
-        static readonly FieldInfo _mapField = typeof(UIPositionSelect)
-            .GetField("playerPositionVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
-
         [HarmonyPostfix]
-        public static void Postfix(UIPositionSelect __instance, PlayerPosition playerPosition)
+        public static void Postfix(PlayerPosition playerPosition, VisualElement visualElement)
         {
             try
             {
+                if (playerPosition == null || visualElement == null) return;
                 Color? c = GetOverrideColor(playerPosition.Team);
                 if (c == null) return;
 
-                var map = (Dictionary<PlayerPosition, VisualElement>)_mapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(playerPosition)) return;
-
-                VisualElement posEl = map[playerPosition].Q("Position");
+                VisualElement posEl = visualElement.Q("Position");
                 if (posEl == null) return;
 
                 var color = c.Value;
@@ -349,11 +299,12 @@ public static class TeamColorSwapper
     }
 
     // ── Team Select ──────────────────────────────────────────────────────
-    // UITeamSelect doesn't override Show(), so we patch UIView.Show and
-    // check if the instance is a UITeamSelect.
+    // b1494: UIView.Show is gone. UITeamSelect overrides Render (player counts),
+    // which runs on show (ApplyVisibility marks the view dirty) and whenever a
+    // player spawns/despawns or changes state, so re-apply there.
 
-    [HarmonyPatch(typeof(UIView), nameof(UIView.Show))]
-    public static class UIViewShowPatch
+    [HarmonyPatch(typeof(UITeamSelect), "Render")]
+    public static class TeamSelectRenderPatch
     {
         static readonly FieldInfo _blueButtonField = typeof(UITeamSelect)
             .GetField("blueButton", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -361,11 +312,12 @@ public static class TeamColorSwapper
             .GetField("redButton", BindingFlags.Instance | BindingFlags.NonPublic);
 
         [HarmonyPostfix]
-        public static void Postfix(UIView __instance)
+        public static void Postfix(UITeamSelect __instance)
         {
             try
             {
-                if (__instance is not UITeamSelect teamSelect) return;
+                var teamSelect = __instance;
+                if (teamSelect == null) return;
 
                 var profile = ReskinProfileManager.currentProfile;
                 if (profile == null) return;
@@ -415,7 +367,9 @@ public static class TeamColorSwapper
 
     // ── Goal Announcement ────────────────────────────────────────────────
 
-    [HarmonyPatch(typeof(UIAnnouncements), nameof(UIAnnouncements.ShowScore))]
+    // b1494: ShowScore(PlayerTeam, Player, Player, Player) is private; it runs from
+    // UIAnnouncements.OnGoalScored.
+    [HarmonyPatch(typeof(UIAnnouncements), "ShowScore")]
     public static class ShowScorePatch
     {
         static readonly FieldInfo _scoreField = typeof(UIAnnouncements)
@@ -431,17 +385,13 @@ public static class TeamColorSwapper
                 var profile = ReskinProfileManager.currentProfile;
                 if (profile == null) return;
 
-                // Custom team colors on the announcement header text
-                if (IsEnabled(team))
-                {
-                    Color? c = GetOverrideColor(team);
-                    if (c != null)
-                    {
-                        var headerLabel = (Label)_headerLabelField?.GetValue(__instance);
-                        if (headerLabel != null)
-                            headerLabel.style.color = c.Value;
-                    }
-                }
+                // Custom team colors on the announcement header text. Clear our
+                // inline color otherwise, or a previous goal's custom color would
+                // stick on a team whose override is off.
+                Color? c = GetOverrideColor(team);
+                var colorLabel = (Label)_headerLabelField?.GetValue(__instance);
+                if (colorLabel != null)
+                    colorLabel.style.color = c != null ? new StyleColor(c.Value) : StyleKeyword.Null;
 
                 // Custom team name in header
                 string customName = null;
@@ -466,7 +416,8 @@ public static class TeamColorSwapper
 
     // ── Score HUD (top-center score numbers) ─────────────────────────────
 
-    [HarmonyPatch(typeof(UIGameState), nameof(UIGameState.SetScore))]
+    // b1494: SetScore(PlayerTeam, int) is private and runs from UIGameState.Render.
+    [HarmonyPatch(typeof(UIGameState), "SetScore")]
     public static class SetScorePatch
     {
         static readonly FieldInfo _blueScoreLabelField = typeof(UIGameState)
@@ -502,7 +453,9 @@ public static class TeamColorSwapper
 
     // ── Chat ─────────────────────────────────────────────────────────────
 
-    [HarmonyPatch(typeof(StringUtils), nameof(StringUtils.WrapInTeamColor))]
+    // b1494: WrapInTeamColor moved from StringUtils to PlayerUtils (Puck.dll); the
+    // chat prefix (UIChat.GetChatMessagePrefix) still goes through it.
+    [HarmonyPatch(typeof(PlayerUtils), nameof(PlayerUtils.WrapInTeamColor))]
     public static class WrapInTeamColorPatch
     {
         [HarmonyPostfix]
@@ -526,8 +479,8 @@ public static class TeamColorSwapper
     // These arrive with color tags already baked in using the default hex
     // values. Replace them with the custom team colors.
 
-    private const string DEFAULT_BLUE_HEX = Constants.TEAM_BLUE_COLOR;
-    private const string DEFAULT_RED_HEX = Constants.TEAM_RED_COLOR;
+    private const string DEFAULT_BLUE_HEX = PlayerConstants.TEAM_BLUE_COLOR;
+    private const string DEFAULT_RED_HEX = PlayerConstants.TEAM_RED_COLOR;
 
     [HarmonyPatch(typeof(ChatManager), nameof(ChatManager.AddChatMessage))]
     public static class ChatManagerAddMessagePatch
@@ -573,23 +526,29 @@ public static class TeamColorSwapper
 
     // ── Emoji filter bypass ──────────────────────────────────────────
 
+    // b1494: ParseChatContent(string content, bool isSystem) reads Units and
+    // FilterChatProfanity itself, and escapes player rich text (EscapeRichText)
+    // instead of stripping it. Mirror the non-system branch minus
+    // FilterStringSpecialCharacters, so all Unicode (emojis) passes through. The
+    // small CHAT_BLACKLIST is still removed when the profanity filter is on, as
+    // vanilla does.
     [HarmonyPatch(typeof(UIChat), "ParseChatContent")]
     public static class UIChatParseChatContentPatch
     {
         [HarmonyPrefix]
-        public static bool Prefix(ref string __result, string content, bool isSystem, Units units, bool filterProfanity)
+        public static bool Prefix(ref string __result, string content, bool isSystem)
         {
             if (!(core.Settings.Current?.chatRenderAllEmojis ?? true)) return true;
             if (isSystem) return true;
 
-            // Non-system: filter rich text and profanity, but skip
-            // FilterStringSpecialCharacters entirely so all Unicode (emojis) passes through.
-            content = StringUtils.FilterStringRichText(content);
-            if (filterProfanity)
+            bool filterProfanity = SettingsManager.FilterChatProfanity;
+            if (filterProfanity && !string.IsNullOrEmpty(content))
             {
-                content = StringUtils.FilterStringProfanity(content, true);
+                foreach (var banned in ChatConstants.CHAT_BLACKLIST)
+                    content = content.Replace(banned, string.Empty);
+                content = ProfanityUtils.CensorProfanity(content);
             }
-            __result = content;
+            __result = StringUtils.EscapeRichText(content);
             return false;
         }
     }

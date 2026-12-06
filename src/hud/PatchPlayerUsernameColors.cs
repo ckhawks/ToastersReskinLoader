@@ -1,7 +1,8 @@
 // PatchPlayerUsernameColors.cs
 //
-// Re-colors the floating world-space player username labels by team. StyleUsername
-// is called by vanilla when a player is added; we postfix it to apply our color.
+// Re-colors the floating world-space player username labels by team. UpdateUsername
+// (b1235: StyleUsername) is called by vanilla when a row is added and on every
+// repaint; we postfix it to apply our color.
 // Update is also postfixed (cheap) so a team swap or a setting toggle takes
 // effect on the next minimap tick without waiting for a respawn.
 
@@ -18,8 +19,10 @@ namespace ToasterReskinLoader.hud;
 
 public static class PatchPlayerUsernameColors
 {
-    private static readonly FieldInfo _mapField = typeof(UIUsernames)
-        .GetField("playerBodyVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
+    // b1494: rows live in a KeyedElementList<PlayerBody> (was a
+    // Dictionary<PlayerBody, VisualElement> "playerBodyVisualElementMap").
+    private static readonly FieldInfo _rowsField = typeof(UIUsernames)
+        .GetField("usernameRows", BindingFlags.Instance | BindingFlags.NonPublic);
 
     // Drop references to UIUsernames instances destroyed by a scene change so
     // the tracking set doesn't accumulate stale entries.
@@ -58,15 +61,12 @@ public static class PatchPlayerUsernameColors
         label.style.color = GetTeamColor(team);
     }
 
-    [HarmonyPatch(typeof(UIUsernames), nameof(UIUsernames.StyleUsername))]
-    private class PatchStyleUsername
+    [HarmonyPatch(typeof(UIUsernames), "UpdateUsername")]
+    private class PatchUpdateUsername
     {
-        private static void Postfix(UIUsernames __instance, PlayerBody playerBody)
+        private static void Postfix(PlayerBody playerBody, VisualElement visualElement)
         {
-            if (_mapField == null) return;
-            if (_mapField.GetValue(__instance) is not Dictionary<PlayerBody, VisualElement> map) return;
-            if (!map.TryGetValue(playerBody, out var ve)) return;
-            ApplyTo(ve, playerBody);
+            ApplyTo(visualElement, playerBody);
         }
     }
 
@@ -85,9 +85,9 @@ public static class PatchPlayerUsernameColors
             bool enabled = cfg != null && cfg.enablePlayerUsernameTeamColors;
             if (!enabled && !_applied.Contains(__instance)) return;
 
-            if (_mapField == null) return;
-            if (_mapField.GetValue(__instance) is not Dictionary<PlayerBody, VisualElement> map) return;
-            foreach (var kvp in map)
+            if (_rowsField == null) return;
+            if (_rowsField.GetValue(__instance) is not KeyedElementList<PlayerBody> rows) return;
+            foreach (var kvp in rows)
                 if (kvp.Key != null) ApplyTo(kvp.Value, kvp.Key);
 
             if (enabled) _applied.Add(__instance);

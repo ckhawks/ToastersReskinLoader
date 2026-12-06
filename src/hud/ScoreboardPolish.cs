@@ -69,8 +69,16 @@ internal static class ScoreboardPolish
         {
             try
             {
-                _lastTick         = tick;
-                _lastTickRealTime = Time.unscaledTime;
+                // b1494: SetTick is private and runs from UIGameState.Render,
+                // which repaints on ANY GameState change (score, phase, ...),
+                // not only when the tick moves. Restart the sub-second
+                // countdown only when the tick value actually changed, or a
+                // mid-second score update would snap the fraction back to .999.
+                if (!_haveTick || tick != _lastTick)
+                {
+                    _lastTick         = tick;
+                    _lastTickRealTime = Time.unscaledTime;
+                }
                 _haveTick         = true;
                 EnsureLabels(__instance);
                 // Render once immediately so the very first SetTick
@@ -182,9 +190,7 @@ internal static class ScoreboardPolish
     {
         try
         {
-            var gm = NetworkBehaviourSingleton<GameManager>.Instance;
-            if (gm == null) return false;
-            var phase = gm.Phase;
+            var phase = GlobalStateManager.GameState.Phase;
             return phase == GamePhase.Warmup || phase == GamePhase.Play;
         }
         catch { return false; }

@@ -46,6 +46,19 @@ public static class FriendsBoard
     private static Label _statusLabel;
     private static FriendsBoardDriver _driver;
 
+    // The main-menu view, cached because EnsureMounted runs every frame.
+    private static UIMainMenu _mainMenu;
+
+    private static UIMainMenu MainMenu
+    {
+        get
+        {
+            if (_mainMenu == null)
+                _mainMenu = GameSingleton<UIManager>.Instance?.GetComponent<UIMainMenu>();
+            return _mainMenu;
+        }
+    }
+
     private static float _lastRefreshTime;
     private static string _lastStatusText = "";
 
@@ -101,7 +114,7 @@ public static class FriendsBoard
         if (_panel != null && _panel.parent != null)
             return;
 
-        var mainMenu = UIManager.Instance != null ? UIManager.Instance.MainMenu : null;
+        var mainMenu = MainMenu;
         var host = mainMenu != null ? mainMenu.View : null;
         if (host == null)
             return;
@@ -143,7 +156,7 @@ public static class FriendsBoard
         if (_panel == null || _panel.parent == null)
             return;
 
-        var mainMenu = UIManager.Instance != null ? UIManager.Instance.MainMenu : null;
+        var mainMenu = MainMenu;
         if (mainMenu == null || !mainMenu.IsVisible)
             return;
 
@@ -628,12 +641,7 @@ public static class FriendsBoard
         var btn = new Button(() =>
         {
             Plugin.Log($"FriendsBoard: joining {ip}:{port}");
-            EventManager.TriggerEvent("Event_OnMainMenuClickJoinServer", new Dictionary<string, object>
-            {
-                { "ipAddress", ip },
-                { "port", port },
-                { "password", "" },
-            });
+            EventManager.Trigger(new ServerJoinRequested(ip, port, ""));
         })
         {
             text = "JOIN",

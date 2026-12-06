@@ -8,12 +8,13 @@ using ToasterReskinLoader.core;
 
 namespace ToasterReskinLoader.social.probe;
 
-/// Right-side panel injected into the UIPlay view. One row per matchmaking probe
+/// Right-side panel injected into the UICompetitive view (b1494 moved matchmaking
+/// off the Play screen onto its own Competitive screen). One row per matchmaking probe
 /// with location label + RTT in ms, sorted best-first. A divider line marks the
 /// user's MaxMatchmakingPing threshold; a slider mirrors and writes that setting.
 ///
 /// Successor to BeaconPingPanel: the probe list is fetched on demand (Refresh /
-/// Play-menu open) via ProbeCache.RequestProbes() rather than passively captured.
+/// Competitive-screen open) via ProbeCache.RequestProbes() rather than passively captured.
 public static class ProbePingPanel
 {
     private const int RttGreenMax = 50;
@@ -40,7 +41,7 @@ public static class ProbePingPanel
     }
     private static readonly Dictionary<string, RowState> _rows = new();
 
-    private static System.Action<Dictionary<string, object>> _onMaxPingChanged;
+    private static bool _maxPingSubscribed;
 
     public static void Show()
     {
@@ -60,10 +61,10 @@ public static class ProbePingPanel
         ProbePinger.OnResult -= HandleResult;
         ProbePinger.OnSweepComplete -= HandleSweepComplete;
         ProbeCache.OnProbesUpdated -= HandleProbesUpdated;
-        if (_onMaxPingChanged != null)
+        if (_maxPingSubscribed)
         {
-            EventManager.RemoveEventListener("Event_OnMaxMatchmakingPingChanged", _onMaxPingChanged);
-            _onMaxPingChanged = null;
+            EventManager.Unsubscribe<MaxMatchmakingPingChanged>(OnMaxMatchmakingPingChanged);
+            _maxPingSubscribed = false;
         }
         if (_panel != null && _panel.parent != null)
             _panel.parent.Remove(_panel);
@@ -107,21 +108,21 @@ public static class ProbePingPanel
 
     private static void EnsureBuilt()
     {
-        if (_panel != null) return;
+        if (_panel != null && _panel.parent != null) return;
+        // A UI reload rebuilds the view and drops our panel with it; start over.
+        if (_panel != null) Destroy();
 
-        var uiPlay = UIManager.Instance != null ? UIManager.Instance.Play : null;
-        if (uiPlay == null)
+        var uiCompetitive = GameSingleton<UIManager>.Instance?.GetComponent<UICompetitive>();
+        if (uiCompetitive == null)
         {
-            Plugin.LogError("UIPlay not available yet; cannot mount panel");
+            Plugin.LogError("UICompetitive not available yet; cannot mount panel");
             return;
         }
 
-        var playView = (VisualElement)typeof(UIView)
-            .GetProperty("View", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
-            ?.GetValue(uiPlay);
+        var playView = uiCompetitive.View;
         if (playView == null)
         {
-            Plugin.LogError("UIPlay.View is null; cannot mount panel");
+            Plugin.LogError("UICompetitive.View is null; cannot mount panel");
             return;
         }
 
@@ -212,8 +213,8 @@ public static class ProbePingPanel
         ProbePinger.OnSweepComplete += HandleSweepComplete;
         ProbeCache.OnProbesUpdated += HandleProbesUpdated;
 
-        _onMaxPingChanged = OnMaxMatchmakingPingChanged;
-        EventManager.AddEventListener("Event_OnMaxMatchmakingPingChanged", _onMaxPingChanged);
+        EventManager.Subscribe<MaxMatchmakingPingChanged>(OnMaxMatchmakingPingChanged);
+        _maxPingSubscribed = true;
     }
 
     private static void BuildSliderRow()
@@ -241,8 +242,7 @@ public static class ProbePingPanel
         StyleSliderInternals(_maxPingSlider);
         _maxPingSlider.RegisterValueChangedCallback(evt =>
         {
-            EventManager.TriggerEvent("Event_OnSettingsMaxMatchmakingPingChanged",
-                new Dictionary<string, object> { { "value", evt.newValue } });
+            EventManager.Trigger(new SettingsMaxMatchmakingPingChangeRequested(evt.newValue));
             UpdateSliderValueLabel(evt.newValue);
             UpdateThresholdDivider();
         });
@@ -299,9 +299,9 @@ public static class ProbePingPanel
         UpdateThresholdDivider();
     }
 
-    private static void OnMaxMatchmakingPingChanged(Dictionary<string, object> message)
+    private static void OnMaxMatchmakingPingChanged(MaxMatchmakingPingChanged message)
     {
-        MainThreadDispatcher.Run(SyncSliderFromSettings);
+        MainThread.Run(SyncSliderFromSettings);
     }
 
     private static void Rebuild()
@@ -367,7 +367,7 @@ public static class ProbePingPanel
 
     private static void HandleResult(ProbePinger.PingResult r)
     {
-        MainThreadDispatcher.Run(() =>
+        MainThread.Run(() =>
         {
             if (!_rows.TryGetValue(r.ProbeId, out var state)) return;
             state.RttMs = r.RttMs;
@@ -389,7 +389,7 @@ public static class ProbePingPanel
 
     private static void HandleSweepComplete()
     {
-        MainThreadDispatcher.Run(() =>
+        MainThread.Run(() =>
         {
             SetStatus("");
             ReSortRows();
@@ -399,7 +399,7 @@ public static class ProbePingPanel
 
     private static void HandleProbesUpdated()
     {
-        MainThreadDispatcher.Run(() =>
+        MainThread.Run(() =>
         {
             Rebuild();
             // Sweep the freshly-arrived list. TryStartSweep respects the cooldown,

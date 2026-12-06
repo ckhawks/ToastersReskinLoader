@@ -111,9 +111,8 @@ public static class FrameProfilerNetwork
             // Player.Ping NetworkVariable (slower, ~1Hz, but available).
             if (rtt == 0)
             {
-                var pm = MonoBehaviourSingleton<PlayerManager>.Instance;
-                var local = pm != null ? pm.GetLocalPlayer() : null;
-                if (local != null && local.Ping != null) rtt = local.Ping.Value;
+                var local = PlayerRegistry.LocalPlayer;
+                if (local != null) rtt = local.Ping;
             }
             rttMs[rttIndex] = rtt;
             rttTimes[rttIndex] = Time.unscaledTime;

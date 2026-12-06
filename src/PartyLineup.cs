@@ -38,9 +38,11 @@ public static class PartyLineup
         .GetField("playerMesh", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo _attackerStickMeshField = typeof(LockerRoomStick)
         .GetField("attackerStickMesh", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo _goalieStickMeshField = typeof(LockerRoomStick)
+        .GetField("goalieStickMesh", BindingFlags.Instance | BindingFlags.NonPublic);
 
     // For reading valid IDs from serialized lists
-    private static readonly FieldInfo _jerseysField = typeof(PlayerTorso)
+    private static readonly FieldInfo _jerseysField = typeof(JerseyTexturer)
         .GetField("jerseys", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo _headgearField = typeof(PlayerHead)
         .GetField("headgear", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -75,8 +77,7 @@ public static class PartyLineup
         if (initialized) return;
         initialized = true;
 
-        EventManager.AddEventListener("Event_OnPlayerPartyDataChanged",
-            new Action<Dictionary<string, object>>(OnPartyDataChanged));
+        EventManager.Subscribe<PlayerPartyDataChanged>(OnPartyDataChanged);
     }
 
     public static void Cleanup()
@@ -84,8 +85,7 @@ public static class PartyLineup
         DestroyAll();
         if (initialized)
         {
-            EventManager.RemoveEventListener("Event_OnPlayerPartyDataChanged",
-                new Action<Dictionary<string, object>>(OnPartyDataChanged));
+            EventManager.Unsubscribe<PlayerPartyDataChanged>(OnPartyDataChanged);
             initialized = false;
         }
     }
@@ -111,7 +111,7 @@ public static class PartyLineup
     private static IEnumerator RebuildAfterDelay()
     {
         yield return null; // wait one frame
-        var partyData = BackendManager.PlayerState.PartyData;
+        var partyData = GlobalStateManager.PlayerState.PartyData;
         if (partyData?.memberSteamIds != null)
             RebuildLineup(partyData.memberSteamIds);
     }
@@ -132,21 +132,19 @@ public static class PartyLineup
         }
 
         if (!ChangingRoomHelper.IsInMainMenu()) return;
-        var partyData = BackendManager.PlayerState.PartyData;
+        var partyData = GlobalStateManager.PlayerState.PartyData;
         if (partyData?.memberSteamIds != null)
             RebuildLineup(partyData.memberSteamIds);
     }
 
     // ── Event Handlers ──────────────────────────────────────────────
 
-    private static void OnPartyDataChanged(Dictionary<string, object> message)
+    private static void OnPartyDataChanged(PlayerPartyDataChanged message)
     {
         if (!IsFeatureEnabled()) { DestroyAll(); return; }
         if (!ChangingRoomHelper.IsInMainMenu()) return;
 
-        var newPartyData = message.ContainsKey("newPlayerPartyData")
-            ? message["newPlayerPartyData"] as PlayerPartyData
-            : null;
+        var newPartyData = message.NewPlayerPartyData;
 
         if (newPartyData?.memberSteamIds == null)
         {
@@ -224,10 +222,11 @@ public static class PartyLineup
         // Clone player
         var playerClone = Object.Instantiate(origPlayer);
         playerClone.enabled = false; // disable Update() (mouse rotation)
-        // Destroy the controller immediately so it doesn't register duplicate event listeners
-        // or re-apply local player settings in Start(). OnDestroy unregisters the events.
-        var playerController = playerClone.GetComponent<LockerRoomPlayerController>();
-        if (playerController != null) Object.DestroyImmediate(playerController);
+        // B1494: LockerRoomPlayer subscribes its own settings listeners in Awake (there is no
+        // separate controller to destroy any more). Dispose the clone's listeners so it doesn't
+        // re-apply the local player's settings on every team/role/item change. Disabling the
+        // component above also keeps Start() (initial ApplySettings) from running.
+        DisposeEventListener(playerClone);
         partyPlayerClones.Add(playerClone);
 
         // Break material sharing: Instantiate copies Material references by ref,
@@ -254,8 +253,7 @@ public static class PartyLineup
         if (stickClone != null)
         {
             stickClone.enabled = false;
-            var stickController = stickClone.GetComponent<LockerRoomStickController>();
-            if (stickController != null) Object.DestroyImmediate(stickController);
+            DisposeEventListener(stickClone);
             partyStickClones.Add(stickClone);
         }
 
@@ -273,16 +271,24 @@ public static class PartyLineup
 
         // Set username
         string username = SteamIntegrationManager.GetUsername(steamId);
-        if (!string.IsNullOrEmpty(username))
-            playerClone.SetUsername(username);
-        playerClone.SetNumber("");
+        var clonePlayerMesh = _playerMeshField?.GetValue(playerClone) as PlayerMesh;
+        if (clonePlayerMesh != null)
+        {
+            if (!string.IsNullOrEmpty(username))
+                clonePlayerMesh.SetUsername(username);
+            clonePlayerMesh.SetNumber("");
+        }
 
         // Immediately show only attacker stick
         if (stickClone != null)
-            stickClone.ShowRoleStick(PlayerRole.Attacker);
+            ShowAttackerStick(stickClone);
 
         // Delay cosmetic application by one frame so cloned renderers are fully initialized
-        MonoBehaviourSingleton<UIManager>.Instance.StartCoroutine(ApplyCosmeticsDelayed(slot));
+        var ui = ToasterReskinLoader.core.GameSingleton<UIManager>.Instance;
+        if (ui != null)
+            ui.StartCoroutine(ApplyCosmeticsDelayed(slot));
+        else
+            Plugin.LogWarning("[PartyLineup] UIManager not available; party cosmetics not applied");
 
         Plugin.Log($"[PartyLineup] Created slot {slotIndex} for {username} ({steamId})");
     }
@@ -414,7 +420,7 @@ public static class PartyLineup
             {
                 var jersey = jerseys[rng.Next(jerseys.Count)];
                 int jerseyId = (int)jersey.GetType().GetField("ID").GetValue(jersey);
-                slot.PlayerClone.SetJerseyID(jerseyId, team);
+                playerMesh.SetJerseyID(jerseyId, team);
             }
         }
         catch (Exception e) { Plugin.LogDebug($"[PartyLineup] Jersey randomize error: {e.Message}"); }
@@ -434,19 +440,19 @@ public static class PartyLineup
                         validIds.Add((int)h.GetType().GetField("ID").GetValue(h));
                 }
                 if (validIds.Count > 0)
-                    slot.PlayerClone.SetHeadgearID(validIds[rng.Next(validIds.Count)], PlayerRole.Attacker);
+                    playerMesh.SetHeadgearID(validIds[rng.Next(validIds.Count)], PlayerRole.Attacker);
             }
         }
         catch (Exception e) { Plugin.LogDebug($"[PartyLineup] Headgear randomize error: {e.Message}"); }
 
         // Random facial hair
-        slot.PlayerClone.SetBeardID(BeardIds[rng.Next(BeardIds.Length)]);
-        slot.PlayerClone.SetMustacheID(MustacheIds[rng.Next(MustacheIds.Length)]);
+        playerMesh.SetBeardID(BeardIds[rng.Next(BeardIds.Length)]);
+        playerMesh.SetMustacheID(MustacheIds[rng.Next(MustacheIds.Length)]);
 
         // Show attacker stick with a random valid skin
         if (slot.StickClone != null)
         {
-            slot.StickClone.ShowRoleStick(PlayerRole.Attacker);
+            ShowAttackerStick(slot.StickClone);
             try
             {
                 var stickMesh = _attackerStickMeshField?.GetValue(slot.StickClone) as StickMesh;
@@ -472,8 +478,33 @@ public static class PartyLineup
         }
 
         // Set leg pads inactive (attacker doesn't have them)
-        slot.PlayerClone.SetLegsPadsActive(false);
+        playerMesh.SetLegPadsActive(false);
     }
+
+    // B1494: LockerRoomStick.ShowRoleStick is private; toggle the two stick meshes directly
+    private static void ShowAttackerStick(LockerRoomStick stick)
+    {
+        var attacker = _attackerStickMeshField?.GetValue(stick) as StickMesh;
+        var goalie = _goalieStickMeshField?.GetValue(stick) as StickMesh;
+        if (attacker != null) attacker.gameObject.SetActive(true);
+        if (goalie != null) goalie.gameObject.SetActive(false);
+    }
+
+    private static void DisposeEventListener(object component)
+    {
+        try
+        {
+            var listener = GetEventListenerField(component.GetType())?.GetValue(component) as EventListener;
+            listener?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Plugin.LogDebug($"[PartyLineup] Could not dispose clone event listener: {e.Message}");
+        }
+    }
+
+    private static FieldInfo GetEventListenerField(Type type) =>
+        type.GetField("eventListener", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private static void ApplyAppearance(PartyMemberSlot slot, AppearanceAPI.AppearanceData data)
     {

@@ -76,10 +76,11 @@ public static class PuckFXSwapper
     }
 
     /// <summary>
-    /// Applies verticality line and elevation indicator settings to a PuckElevationIndicatorController.
-    /// Called from Harmony postfix on PuckElevationIndicatorController.Start().
+    /// Applies verticality line and elevation indicator settings to a PuckElevationIndicator.
+    /// Called from Harmony postfix on PuckElevationIndicator.Start() (B1494 removed
+    /// PuckElevationIndicatorController; its logic moved into the indicator itself).
     /// </summary>
-    public static void UpdateVerticalityLine(PuckElevationIndicatorController instance)
+    public static void UpdateVerticalityLine(PuckElevationIndicator puckElevationIndicator)
     {
         try
         {
@@ -91,8 +92,8 @@ public static class PuckFXSwapper
                 profile.puckFXVerticalityLineColor.b,
                 profile.puckFXVerticalityLineColor.a);
 
-            PuckElevationIndicator puckElevationIndicator =
-                instance.GetComponent<PuckElevationIndicator>();
+            if (puckElevationIndicator == null)
+                return;
 
             if (_lineRendererField == null)
             {
@@ -155,8 +156,8 @@ public static class PuckFXSwapper
     private static Material _trailMaterial;
 
     /// <summary>
-    /// Puck trail customization. Called from a Harmony postfix on PuckManager.AddPuck()
-    /// and from ApplyAll() for existing pucks.
+    /// Puck trail customization. Called from the PuckSpawned event (B1494 removed
+    /// PuckManager.AddPuck) and from ApplyAll() for existing pucks.
     ///
     /// B1117 removed the puck's vanilla trail (no "Trail" child / TrailRenderer on the
     /// puck prefab), so we attach and drive our OWN TrailRenderer, configured from the
@@ -274,13 +275,13 @@ public static class PuckFXSwapper
     {
         SetupPuckOutline();
 
-        // Apply verticality line + elevation indicator to all active controllers
+        // Apply verticality line + elevation indicator to all active indicators
         try
         {
-            var controllers = Object.FindObjectsByType<PuckElevationIndicatorController>(FindObjectsSortMode.None);
-            foreach (var controller in controllers)
+            var indicators = Object.FindObjectsByType<PuckElevationIndicator>(FindObjectsSortMode.None);
+            foreach (var indicator in indicators)
             {
-                UpdateVerticalityLine(controller);
+                UpdateVerticalityLine(indicator);
             }
         }
         catch (Exception e)
@@ -297,8 +298,7 @@ public static class PuckFXSwapper
             }
             else
             {
-                List<Puck> pucks = PuckManager.Instance.GetPucks();
-                foreach (Puck puck in pucks)
+                foreach (Puck puck in PuckRegistry.GetPucks())
                 {
                     UpdatePuckTrail(puck);
                 }
@@ -406,60 +406,70 @@ public static class PuckFXSwapper
     }
 
     // Harmony patch: apply verticality line + elevation indicator settings when the indicator starts
-    [HarmonyPatch(typeof(PuckElevationIndicatorController), "Start")]
+    [HarmonyPatch(typeof(PuckElevationIndicator), "Start")]
     public static class PuckElevationIndicatorStartPatch
     {
         [HarmonyPostfix]
-        public static void Postfix(PuckElevationIndicatorController __instance)
+        public static void Postfix(PuckElevationIndicator __instance)
         {
             UpdateVerticalityLine(__instance);
         }
     }
 
-    // Harmony patch: apply trail settings when a puck is added
-    [HarmonyPatch(typeof(PuckManager), nameof(PuckManager.AddPuck))]
-    public static class PuckManagerAddPuckPatch
+    // Called from SwapperManager.Setup / Destroy.
+    public static void Initialize()
     {
-        [HarmonyPostfix]
-        public static void Postfix(PuckManager __instance, Puck puck)
+        EventManager.Subscribe<PuckSpawned>(OnPuckSpawned);
+        EventManager.Subscribe<ServerChanged>(OnServerChanged);
+    }
+
+    public static void Cleanup()
+    {
+        EventManager.Unsubscribe<PuckSpawned>(OnPuckSpawned);
+        EventManager.Unsubscribe<ServerChanged>(OnServerChanged);
+    }
+
+    // Apply trail settings when a puck spawns (was a postfix on PuckManager.AddPuck)
+    private static void OnPuckSpawned(PuckSpawned message)
+    {
+        UpdatePuckTrail(message.Puck);
+    }
+
+    // Detect PHL servers when the server config changes. B1494 removed
+    // ServerManager.OnServerChanged; GlobalStateManager.Server raises ServerChanged
+    // on every process, both on the initial sync and on later changes.
+    private static void OnServerChanged(ServerChanged message)
+    {
+        string serverName = message.NewServer.Name.ToString();
+        string plainName = Regex.Replace(serverName, "<.*?>", "");
+        Plugin.LogDebug("Server configuration changed: " + serverName);
+        IsPHLServer = plainName.StartsWith("PHL Official") || plainName.StartsWith("PHL Pickup");
+
+        // Re-apply trail state to any pucks that already spawned before this RPC
+        try
         {
-            UpdatePuckTrail(puck);
+            foreach (Puck puck in PuckRegistry.GetPucks())
+            {
+                UpdatePuckTrail(puck);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogDebug($"Could not update trails on existing pucks: {e.Message}");
+        }
+
+        if (IsPHLServer && ReskinProfileManager.currentProfile.puckFXTrailEnabled)
+        {
+            ShowTrailDisabledToast();
         }
     }
 
-    // Harmony patch: detect PHL servers when server config changes (NetworkVariable sync)
-    [HarmonyPatch(typeof(ServerManager), "OnServerChanged")]
-    public static class ServerConfigurationPatch
+    private static void ShowTrailDisabledToast()
     {
-        [HarmonyPostfix]
-        public static void Postfix(Server oldServer, Server newServer)
-        {
-            string serverName = newServer.Name.ToString();
-            string plainName = Regex.Replace(serverName, "<.*?>", "");
-            Plugin.LogDebug("Server configuration changed: " + serverName);
-            IsPHLServer = plainName.StartsWith("PHL Official") || plainName.StartsWith("PHL Pickup");
-
-            // Re-apply trail state to any pucks that already spawned before this RPC
-            try
-            {
-                List<Puck> pucks = PuckManager.Instance.GetPucks();
-                foreach (Puck puck in pucks)
-                {
-                    UpdatePuckTrail(puck);
-                }
-            }
-            catch (Exception e)
-            {
-                Plugin.LogDebug($"Could not update trails on existing pucks: {e.Message}");
-            }
-
-            if (IsPHLServer && ReskinProfileManager.currentProfile.puckFXTrailEnabled)
-            {
-                MonoBehaviourSingleton<UIManager>.Instance.ToastManager.ShowToast(
-                    "Puck Trail Disabled",
-                    "Puck trail is disabled on PHL Official/Pickup servers.",
-                    5f);
-            }
-        }
+        ui.UITools.ShowToast(
+            "Toaster_PuckTrailDisabled",
+            "Puck trail is disabled on PHL Official/Pickup servers.",
+            ToastTone.Warning,
+            5f);
     }
 }

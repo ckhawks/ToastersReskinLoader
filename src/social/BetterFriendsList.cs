@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
@@ -17,13 +17,20 @@ using ToasterReskinLoader.ui;
 namespace ToasterReskinLoader.social;
 
 /// <summary>
-/// Friends list enhancement: rich-presence-aware status labels, status-aware sorting,
-/// and per-friend Join buttons.
+/// Friends list enhancement: rich-presence-aware status labels, status-aware sorting
+/// (offline friends included, at the bottom), a username filter, and per-friend Join
+/// buttons.
 ///
 /// TODO: the "which server a friend is on" display (server-name lookup) is currently
 /// NON-FUNCTIONAL — the rich-presence server data doesn't resolve, so it never shows.
 /// What works today: clearer online/offline status and sorting online friends to the top.
 /// Don't surface server-location in UI/settings copy until this is fixed.
+///
+/// b1494: UIFriends is declarative. Its Render reconciles a KeyedElementList of friend
+/// rows (friendRows) from SteamIntegrationManager.GetFriendSteamIds and sorts by name;
+/// UpdateFriend paints one row. We replace Render (to list offline friends and sort by
+/// status) and postfix UpdateFriend (to add the status labels and Join button), so the
+/// vanilla row lifecycle stays in charge.
 ///
 /// Toggle via <see cref="Enable"/> / <see cref="Disable"/>. Will eventually be driven
 /// by a settings config option; for now the call site in Plugin.cs decides.
@@ -33,21 +40,20 @@ public static class BetterFriendsList
     private static readonly Harmony _harmony = new Harmony(Plugin.MOD_GUID + ".bfl");
 
     // Cached reflection handles. Resolved once via AccessTools and reused so
-    // the hot paths (SortFriends prefix, friends-list rebuild) don't pay the
+    // the hot paths (Render prefix, rich-presence flush) don't pay the
     // GetField cost on every call.
-    internal static readonly System.Reflection.FieldInfo UIFriendsController_uiFriends =
-        AccessTools.Field(typeof(UIFriendsController), "uiFriends");
-    internal static readonly System.Reflection.FieldInfo UIFriends_friendsMap =
-        AccessTools.Field(typeof(UIFriends), "friendsMap");
-    internal static readonly System.Reflection.FieldInfo UIFriends_friendsList =
+    internal static readonly FieldInfo UIFriends_friendRows =
+        AccessTools.Field(typeof(UIFriends), "friendRows");
+    internal static readonly FieldInfo UIFriends_friendsList =
         AccessTools.Field(typeof(UIFriends), "friendsList");
+    private static readonly MethodInfo UIView_MarkDirty =
+        AccessTools.Method(typeof(UIView), "MarkDirty");
 
     // Steam pushes a friend's rich presence asynchronously after
     // RequestFriendRichPresence (or when they change servers). Those arrivals
     // fire FriendRichPresenceUpdate_t — NOT PersonaStateChange — so without
-    // this callback we'd only ever see a friend's server the one time the
-    // 3-second delayed refresh in Enable() happens to catch it. This is what
-    // kept the server-name detail stuck on "..." previously.
+    // this callback we'd only ever see a friend's presence when something else
+    // happens to repaint their row.
     private static Callback<FriendRichPresenceUpdate_t> _richPresenceCallback;
 
     // Puck's own AppID, cached so the rich-presence callback can filter out
@@ -59,11 +65,15 @@ public static class BetterFriendsList
     // Coalesce a burst of FriendRichPresenceUpdate_t (a playing friend sets ~9
     // keys, each firing separately) into a single refresh per frame. Callbacks
     // run on the main thread during RunCallbacks, so same-frame arrivals collect
-    // here and flush once next Update — one re-sort, not one per key.
+    // here and flush once next frame — one re-sort, not one per key.
     private static readonly HashSet<string> _dirtyFriendIds = new HashSet<string>();
     private static bool _flushQueued;
 
     public static bool IsEnabled { get; private set; }
+
+    // The friends view (a component on the UIManager object), or null before
+    // the UI scene exists.
+    internal static UIFriends View => GameSingleton<UIManager>.Instance?.GetComponent<UIFriends>();
 
     public static void Enable()
     {
@@ -73,28 +83,41 @@ public static class BetterFriendsList
         // its own standalone feature (RichPresenceIpFix, toggled in the Fixes section)
         // so it works even when this feature is off.
 
-        _harmony.Patch(
-            AccessTools.Method(typeof(UIFriendsController), "Event_OnSteamConnected"),
-            prefix: new HarmonyMethod(typeof(BFL_SteamConnectedPatch), nameof(BFL_SteamConnectedPatch.Prefix)));
-        _harmony.Patch(
-            AccessTools.Method(typeof(UIFriendsController), "Event_OnPersonaStateChange"),
-            prefix: new HarmonyMethod(typeof(BFL_PersonaStateChangePatch), nameof(BFL_PersonaStateChangePatch.Prefix)));
-        _harmony.Patch(
-            AccessTools.Method(typeof(UIFriends), "SortFriends"),
-            prefix: new HarmonyMethod(typeof(BFL_SortFriendsPatch), nameof(BFL_SortFriendsPatch.Prefix)));
-        // Mirror the FRIENDS panel's visibility onto a dim backdrop so it
-        // reads as the modal it effectively is. Patching UIView.Show/Hide
-        // (virtual, inherited) instead of the IsVisible setter so we only
-        // run on actual show/hide transitions, not every UIView property
-        // write across the UI.
-        _harmony.Patch(
-            AccessTools.Method(typeof(UIView), nameof(UIView.Show)),
-            postfix: new HarmonyMethod(typeof(BFL_FriendsVisibilityPatch), nameof(BFL_FriendsVisibilityPatch.Postfix)));
-        _harmony.Patch(
-            AccessTools.Method(typeof(UIView), nameof(UIView.Hide)),
-            postfix: new HarmonyMethod(typeof(BFL_FriendsVisibilityPatch), nameof(BFL_FriendsVisibilityPatch.Postfix)));
+        var render = AccessTools.Method(typeof(UIFriends), "Render");
+        var updateFriend = AccessTools.Method(typeof(UIFriends), "UpdateFriend");
+        var handleShown = AccessTools.Method(typeof(UIView), "HandleShown");
+        var handleHidden = AccessTools.Method(typeof(UIView), "HandleHidden");
+        if (render == null || updateFriend == null || handleShown == null || handleHidden == null
+            || UIFriends_friendRows == null || UIFriends_friendsList == null)
+        {
+            Plugin.LogError("BetterFriendsList: UIFriends members not found, feature unavailable on this build.");
+            return;
+        }
 
-        // Re-read + re-ping a friend as soon as their rich presence actually
+        try
+        {
+            _harmony.Patch(render,
+                prefix: new HarmonyMethod(typeof(BFL_RenderPatch), nameof(BFL_RenderPatch.Prefix)));
+            _harmony.Patch(updateFriend,
+                postfix: new HarmonyMethod(typeof(BFL_UpdateFriendPatch), nameof(BFL_UpdateFriendPatch.Postfix)));
+            // Mirror the FRIENDS panel's visibility onto a dim backdrop so it
+            // reads as the modal it effectively is, and request rich presence
+            // when it opens. UIFriends doesn't override HandleShown /
+            // HandleHidden, so the base UIView methods run for it; the postfix
+            // type-checks and returns immediately for every other view.
+            _harmony.Patch(handleShown,
+                postfix: new HarmonyMethod(typeof(BFL_FriendsVisibilityPatch), nameof(BFL_FriendsVisibilityPatch.Postfix)));
+            _harmony.Patch(handleHidden,
+                postfix: new HarmonyMethod(typeof(BFL_FriendsVisibilityPatch), nameof(BFL_FriendsVisibilityPatch.Postfix)));
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"BetterFriendsList: patching failed: {ex.Message}");
+            _harmony.UnpatchSelf();
+            return;
+        }
+
+        // Re-read + re-paint a friend as soon as their rich presence actually
         // arrives. Steamworks dispatches this on the main thread during
         // RunCallbacks, so it's safe to touch UI directly.
         if (SteamManager.IsInitialized)
@@ -106,33 +129,14 @@ public static class BetterFriendsList
         IsEnabled = true;
         Plugin.Log("BetterFriendsList enabled.");
 
-        // Event_OnSteamConnected has likely already fired before we patched; force a refresh.
+        // Rebuild the rows through our patched Render so every row gets the
+        // status labels, not just ones created from now on.
         try
         {
-            var controller = UnityEngine.Object.FindAnyObjectByType<UIFriendsController>();
-            if (controller != null)
-            {
-                FriendsListHelper.RebuildFriendsList(controller);
-
-                // Rich presence data arrives async — second refresh after a short delay.
-                Task.Run(async () =>
-                {
-                    await Task.Delay(3000);
-                    BFLMainThreadDispatcher.Enqueue(() =>
-                    {
-                        try
-                        {
-                            var ctrl = UnityEngine.Object.FindAnyObjectByType<UIFriendsController>();
-                            if (ctrl != null)
-                                FriendsListHelper.RebuildFriendsList(ctrl);
-                        }
-                        catch (Exception ex)
-                        {
-                            Plugin.LogError($"BFL delayed refresh failed: {ex.Message}");
-                        }
-                    });
-                });
-            }
+            var view = View;
+            FriendsListHelper.ResetRows(view);
+            if (view != null && view.IsVisible)
+                FriendsListHelper.OnPanelShown(view);
         }
         catch (Exception ex)
         {
@@ -155,8 +159,8 @@ public static class BetterFriendsList
             if (data.m_nAppID != _puckAppId)
                 return;
 
-            // Panel closed? Nothing to update — the next panel-open rebuild will
-            // re-request and pick up whatever's current, so defer the work.
+            // Panel closed? Nothing to update — the next panel-open render
+            // re-reads whatever's current, so defer the work.
             if (!FriendsListHelper.FriendsPanelVisible)
                 return;
 
@@ -167,7 +171,7 @@ public static class BetterFriendsList
             if (!_flushQueued)
             {
                 _flushQueued = true;
-                BFLMainThreadDispatcher.Enqueue(FlushDirtyFriends);
+                MainThread.Run(FlushDirtyFriends);
             }
         }
         catch (Exception ex)
@@ -189,9 +193,10 @@ public static class BetterFriendsList
             _dirtyFriendIds.Clear();
         }
 
-        // One scene scan for the whole batch, not one per callback.
-        var controller = UnityEngine.Object.FindAnyObjectByType<UIFriendsController>();
-        if (controller == null)
+        var view = View;
+        if (view == null || !view.IsInitialized)
+            return;
+        if (UIFriends_friendRows.GetValue(view) is not KeyedElementList<string> rows)
             return;
 
         Plugin.LogDebug($"BFL: flushing {ids.Count} rich-presence update(s)");
@@ -199,15 +204,17 @@ public static class BetterFriendsList
         {
             try
             {
-                // requestPresence:false — data is already fresh (that's why the
-                // callback fired); re-requesting would re-trigger this callback.
-                FriendsListHelper.UpdateSingleFriend(controller, steamId, requestPresence: false);
+                // Re-runs vanilla UpdateFriend and our postfix for this row
+                // only. The postfix only reads presence; it never re-requests
+                // it, which would re-trigger this callback.
+                rows.Update(steamId);
             }
             catch (Exception ex)
             {
                 Plugin.LogError($"BFL flush of {steamId} failed: {ex.Message}");
             }
         }
+        rows.Sort(FriendsListHelper.CompareFriends);
     }
 
     public static void Disable()
@@ -226,117 +233,75 @@ public static class BetterFriendsList
         Plugin.Log("BetterFriendsList disabled.");
 
         // Rebuild the friends list using the vanilla flow so the BFL-added
-        // status/detail labels and Join buttons disappear immediately.
+        // status/detail labels, Join buttons and filter disappear immediately.
         try
         {
-            var controller = UnityEngine.Object.FindAnyObjectByType<UIFriendsController>();
-            if (controller == null)
-                return;
-
-            var uiFriends = BetterFriendsList.UIFriendsController_uiFriends
-                .GetValue(controller) as UIFriends;
-            if (uiFriends != null)
-            {
-                var friendsMap = BetterFriendsList.UIFriends_friendsMap
-                    .GetValue(uiFriends) as Dictionary<string, TemplateContainer>;
-                var friendsList = BetterFriendsList.UIFriends_friendsList
-                    .GetValue(uiFriends) as VisualElement;
-                if (friendsList != null) friendsList.Clear();
-                if (friendsMap != null) friendsMap.Clear();
-            }
-
-            // Now-unpatched method runs the vanilla rebuild.
-            AccessTools.Method(typeof(UIFriendsController), "Event_OnSteamConnected")
-                .Invoke(controller, new object[] { new Dictionary<string, object>() });
+            var view = View;
+            FriendsListHelper.RemoveSearchField(view);
+            FriendsListHelper.ResetRows(view);
         }
         catch (Exception ex)
         {
             Plugin.LogError($"BFL vanilla rebuild on disable failed: {ex.Message}");
         }
     }
-}
 
-public static class BFL_SteamConnectedPatch
-{
-    public static bool Prefix(UIFriendsController __instance, Dictionary<string, object> message)
+    internal static void MarkDirty(UIFriends view)
     {
-        if (ApplicationManager.IsDedicatedGameServer)
-            return false;
-
-        FriendsListHelper.RebuildFriendsList(__instance);
-        return false;
+        if (view == null) return;
+        try { UIView_MarkDirty?.Invoke(view, null); }
+        catch (Exception ex) { Plugin.LogError($"BFL MarkDirty failed: {ex.Message}"); }
     }
 }
 
-public static class BFL_PersonaStateChangePatch
-{
-    public static bool Prefix(UIFriendsController __instance, Dictionary<string, object> message)
-    {
-        if (ApplicationManager.IsDedicatedGameServer)
-            return false;
-
-        string steamId = (string)message["steamId"];
-        FriendsListHelper.UpdateSingleFriend(__instance, steamId);
-        return false;
-    }
-}
-
-public static class BFL_SortFriendsPatch
+// Replaces UIFriends.Render: vanilla lists online friends only and sorts by name.
+public static class BFL_RenderPatch
 {
     public static bool Prefix(UIFriends __instance)
     {
-        var friendsList = BetterFriendsList.UIFriends_friendsList
-            .GetValue(__instance) as VisualElement;
-        var friendsMap = BetterFriendsList.UIFriends_friendsMap
-            .GetValue(__instance) as Dictionary<string, TemplateContainer>;
+        if (!SteamManager.IsConnected)
+            return false;
 
-        if (friendsList == null || friendsMap == null)
+        if (BetterFriendsList.UIFriends_friendRows.GetValue(__instance) is not KeyedElementList<string> rows)
             return true;
 
-        var containerToSteamId = new Dictionary<VisualElement, string>();
-        foreach (var kvp in friendsMap)
-            containerToSteamId[kvp.Value] = kvp.Key;
+        // Reconcile re-runs UpdateFriend (and our postfix) for every listed
+        // friend, so the info cache the sort reads is fresh.
+        rows.Reconcile(SteamIntegrationManager.GetFriendSteamIds(true));
+        rows.Sort(FriendsListHelper.CompareFriends);
 
-        friendsList.Sort((a, b) =>
-        {
-            string steamIdA, steamIdB;
-            containerToSteamId.TryGetValue(a, out steamIdA);
-            containerToSteamId.TryGetValue(b, out steamIdB);
-
-            FriendsListHelper.FriendInfo infoA = null, infoB = null;
-            if (steamIdA != null) FriendsListHelper.FriendInfoCache.TryGetValue(steamIdA, out infoA);
-            if (steamIdB != null) FriendsListHelper.FriendInfoCache.TryGetValue(steamIdB, out infoB);
-
-            if (infoA == null && infoB == null) return 0;
-            if (infoA == null) return 1;
-            if (infoB == null) return -1;
-
-            int cmp = infoB.IsInPuck.CompareTo(infoA.IsInPuck);
-            if (cmp != 0) return cmp;
-
-            bool aOnline = !infoA.IsInOtherGame && infoA.State == EPersonaState.k_EPersonaStateOnline;
-            bool bOnline = !infoB.IsInOtherGame && infoB.State == EPersonaState.k_EPersonaStateOnline;
-            cmp = bOnline.CompareTo(aOnline);
-            if (cmp != 0) return cmp;
-
-            bool aAway = infoA.State == EPersonaState.k_EPersonaStateBusy ||
-                         infoA.State == EPersonaState.k_EPersonaStateAway ||
-                         infoA.State == EPersonaState.k_EPersonaStateSnooze;
-            bool bAway = infoB.State == EPersonaState.k_EPersonaStateBusy ||
-                         infoB.State == EPersonaState.k_EPersonaStateAway ||
-                         infoB.State == EPersonaState.k_EPersonaStateSnooze;
-            cmp = bAway.CompareTo(aAway);
-            if (cmp != 0) return cmp;
-
-            bool aOffline = infoA.State == EPersonaState.k_EPersonaStateOffline;
-            bool bOffline = infoB.State == EPersonaState.k_EPersonaStateOffline;
-            cmp = aOffline.CompareTo(bOffline);
-            if (cmp != 0) return cmp;
-
-            return string.Compare(infoA.Username, infoB.Username, StringComparison.OrdinalIgnoreCase);
-        });
-
+        var friendsList = BetterFriendsList.UIFriends_friendsList.GetValue(__instance) as VisualElement;
+        FriendsListHelper.EnsureSearchField(friendsList);
+        FriendsListHelper.ApplyFilter(friendsList);
+        FriendsListHelper.FetchMissingServerNames();
         return false;
+    }
+}
+
+// Runs after vanilla painted avatar / username / invite state on a row.
+public static class BFL_UpdateFriendPatch
+{
+    public static void Postfix(string steamId, VisualElement row)
+    {
+        if (ApplicationManager.IsDedicatedGameServer || string.IsNullOrEmpty(steamId) || row == null)
+            return;
+        try
+        {
+            var info = FriendsListHelper.BuildFriendInfo(steamId);
+            if (info == null)
+                return;
+            FriendsListHelper.FriendInfoCache[steamId] = info;
+
+            ServerPreviewData cachedPreview = null;
+            if (info.Presence != null && !string.IsNullOrEmpty(info.Presence.PlayerGroup))
+                cachedPreview = FriendsListHelper.LookupServerPreview(info.Presence.PlayerGroup);
+
+            FriendsListHelper.UpdateOrAddStatusLabels(row, info, cachedPreview);
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"BFL UpdateFriend postfix failed for {steamId}: {ex.Message}");
+        }
     }
 }
 
@@ -347,9 +312,11 @@ public static class BFL_FriendsVisibilityPatch
         if (__instance is UIFriends f)
         {
             // Cheap flag the RP callback reads to skip work while the panel is
-            // closed — avoids a per-callback scene scan for visibility.
+            // closed.
             FriendsListHelper.FriendsPanelVisible = f.IsVisible;
             FriendsListHelper.UpdateDimOverlay(f);
+            if (f.IsVisible)
+                FriendsListHelper.OnPanelShown(f);
         }
     }
 }
@@ -360,11 +327,47 @@ public static class FriendsListHelper
     private static readonly Dictionary<ushort, string> _portToEndpointKey = new Dictionary<ushort, string>();
     private static bool _refreshInProgress = false;
     private static VisualElement _dimOverlay;
+    private const string SearchContainerName = "trl-bfl-search-container";
 
-    // Set by BFL_FriendsVisibilityPatch on the FRIENDS panel's Show/Hide. The
-    // rich-presence callback reads this to avoid doing (and scene-scanning for)
-    // work while the panel is closed.
+    // Set by BFL_FriendsVisibilityPatch on the FRIENDS panel's show/hide. The
+    // rich-presence callback reads this to avoid doing work while the panel
+    // is closed.
     public static bool FriendsPanelVisible;
+
+    // Drop every row and let the view rebuild them on its next render, so a
+    // toggle takes effect on rows that already exist.
+    internal static void ResetRows(UIFriends view)
+    {
+        if (view == null || !view.IsInitialized) return;
+        if (BetterFriendsList.UIFriends_friendRows.GetValue(view) is KeyedElementList<string> rows)
+            rows.Clear();
+        BetterFriendsList.MarkDirty(view);
+    }
+
+    // Ask Steam for the rich presence of every friend currently in Puck, once
+    // per panel open. Friends outside Puck have no Puck presence to show, and
+    // requesting for all of them would only feed the callback more traffic to
+    // filter out. The answers arrive through FriendRichPresenceUpdate_t.
+    internal static void OnPanelShown(UIFriends view)
+    {
+        if (!SteamManager.IsInitialized) return;
+        try
+        {
+            var puckAppId = SteamUtils.GetAppID();
+            int friendCount = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
+            for (int i = 0; i < friendCount; i++)
+            {
+                var steamId = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
+                if (SteamFriends.GetFriendGamePlayed(steamId, out var gameInfo)
+                    && gameInfo.m_gameID.AppID() == puckAppId)
+                    SteamFriends.RequestFriendRichPresence(steamId);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"BFL presence request failed: {ex.Message}");
+        }
+    }
 
     public static void UpdateDimOverlay(UIFriends uiFriends)
     {
@@ -375,6 +378,7 @@ public static class FriendsListHelper
         var host = view.parent;
         if (_dimOverlay == null || _dimOverlay.parent != host)
         {
+            _dimOverlay?.RemoveFromHierarchy();
             _dimOverlay = new VisualElement();
             _dimOverlay.name = "trl-bfl-dim";
             _dimOverlay.style.position = Position.Absolute;
@@ -407,14 +411,53 @@ public static class FriendsListHelper
 
     public static readonly Dictionary<string, FriendInfo> FriendInfoCache = new Dictionary<string, FriendInfo>();
 
+    // Online-in-Puck first, then online, then away/busy, then offline; name
+    // within each tier. Friends with no cached info yet go last.
+    internal static readonly Comparison<string> CompareFriends = CompareFriendIds;
+
+    private static int CompareFriendIds(string steamIdA, string steamIdB)
+    {
+        FriendInfo infoA = null, infoB = null;
+        if (steamIdA != null) FriendInfoCache.TryGetValue(steamIdA, out infoA);
+        if (steamIdB != null) FriendInfoCache.TryGetValue(steamIdB, out infoB);
+
+        if (infoA == null && infoB == null) return 0;
+        if (infoA == null) return 1;
+        if (infoB == null) return -1;
+
+        int cmp = infoB.IsInPuck.CompareTo(infoA.IsInPuck);
+        if (cmp != 0) return cmp;
+
+        bool aOnline = !infoA.IsInOtherGame && infoA.State == EPersonaState.k_EPersonaStateOnline;
+        bool bOnline = !infoB.IsInOtherGame && infoB.State == EPersonaState.k_EPersonaStateOnline;
+        cmp = bOnline.CompareTo(aOnline);
+        if (cmp != 0) return cmp;
+
+        bool aAway = infoA.State == EPersonaState.k_EPersonaStateBusy ||
+                     infoA.State == EPersonaState.k_EPersonaStateAway ||
+                     infoA.State == EPersonaState.k_EPersonaStateSnooze;
+        bool bAway = infoB.State == EPersonaState.k_EPersonaStateBusy ||
+                     infoB.State == EPersonaState.k_EPersonaStateAway ||
+                     infoB.State == EPersonaState.k_EPersonaStateSnooze;
+        cmp = bAway.CompareTo(aAway);
+        if (cmp != 0) return cmp;
+
+        bool aOffline = infoA.State == EPersonaState.k_EPersonaStateOffline;
+        bool bOffline = infoB.State == EPersonaState.k_EPersonaStateOffline;
+        cmp = aOffline.CompareTo(bOffline);
+        if (cmp != 0) return cmp;
+
+        return string.Compare(infoA.Username, infoB.Username, StringComparison.OrdinalIgnoreCase);
+    }
+
     // Case-insensitive substring filter on username. Empty string = show all.
-    // Persisted across rebuilds so Steam state changes don't drop the filter.
+    // Persisted across renders so Steam state changes don't drop the filter.
     private static string _searchFilter = "";
 
-    private static void EnsureSearchField(VisualElement friendsList)
+    internal static void EnsureSearchField(VisualElement friendsList)
     {
         if (friendsList == null) return;
-        const string containerName = "trl-bfl-search-container";
+        const string containerName = SearchContainerName;
 
         // Look for the FRIENDS title — search RECURSIVELY in each ancestor's
         // subtree (the title may be a grandchild, not a direct child), starting
@@ -513,7 +556,16 @@ public static class FriendsListHelper
         }
     }
 
-    private static void ApplyFilter(VisualElement friendsList)
+    internal static void RemoveSearchField(UIFriends view)
+    {
+        try
+        {
+            view?.View?.Q<VisualElement>(SearchContainerName)?.RemoveFromHierarchy();
+        }
+        catch { }
+    }
+
+    internal static void ApplyFilter(VisualElement friendsList)
     {
         if (friendsList == null) return;
         string q = (_searchFilter ?? "").Trim();
@@ -533,202 +585,30 @@ public static class FriendsListHelper
         }
     }
 
-    public static void RebuildFriendsList(UIFriendsController controller)
+    // Reads one friend's persona + Puck presence from Steam's local cache.
+    // Never requests presence (see OnPanelShown), so it is safe to call from
+    // the rich-presence flush.
+    internal static FriendInfo BuildFriendInfo(string steamId)
     {
-        var uiFriends = BetterFriendsList.UIFriendsController_uiFriends
-            .GetValue(controller) as UIFriends;
-        if (uiFriends == null)
-            return;
-
-        var friendsMap = BetterFriendsList.UIFriends_friendsMap
-            .GetValue(uiFriends) as Dictionary<string, TemplateContainer>;
-        var friendsList = BetterFriendsList.UIFriends_friendsList
-            .GetValue(uiFriends) as VisualElement;
-
-        if (friendsMap != null && friendsList != null)
-        {
-            friendsList.Clear();
-            friendsMap.Clear();
-        }
-
-        if (!SteamManager.IsInitialized)
-            return;
+        if (!SteamManager.IsInitialized || !ulong.TryParse(steamId, out var raw))
+            return null;
 
         var puckAppId = SteamUtils.GetAppID();
-        int friendCount = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
-        var friends = new List<FriendInfo>();
-
-        for (int i = 0; i < friendCount; i++)
-        {
-            var steamId = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
-            var state = SteamFriends.GetFriendPersonaState(steamId);
-
-            string username = SteamFriends.GetFriendPersonaName(steamId);
-            string steamIdStr = steamId.ToString();
-
-            FriendGameInfo_t gameInfo;
-            bool isInGame = SteamFriends.GetFriendGamePlayed(steamId, out gameInfo);
-            bool isInPuck = isInGame && gameInfo.m_gameID.AppID() == puckAppId;
-
-            // Puck's rich presence carries an empty IP (host never sets
-            // ServerManager.IpAddress), so probe Steam's own game-server tracking
-            // as an alternate IP source. If m_unGameIP is non-zero we can ping it.
-            if (isInPuck && Plugin.modSettings.DebugLoggingModeEnabled)
-                Plugin.LogDebug(
-                    $"BFL GameInfo {username}: gameIP={FormatSteamGameIp(gameInfo.m_unGameIP)} " +
-                    $"gamePort={gameInfo.m_usGamePort} queryPort={gameInfo.m_usQueryPort} " +
-                    $"lobby={gameInfo.m_steamIDLobby}");
-
-            SteamFriends.RequestFriendRichPresence(steamId);
-
-            PuckPresence presence = null;
-            if (isInPuck)
-            {
-                presence = new PuckPresence
-                {
-                    Status = SteamFriends.GetFriendRichPresence(steamId, "status"),
-                    Team = SteamFriends.GetFriendRichPresence(steamId, "team"),
-                    Role = SteamFriends.GetFriendRichPresence(steamId, "role"),
-                    Score = SteamFriends.GetFriendRichPresence(steamId, "score"),
-                    Phase = SteamFriends.GetFriendRichPresence(steamId, "phase"),
-                    Connect = SteamFriends.GetFriendRichPresence(steamId, "connect"),
-                    PlayerGroup = SteamFriends.GetFriendRichPresence(steamId, "steam_player_group"),
-                    PlayerGroupSize = SteamFriends.GetFriendRichPresence(steamId, "steam_player_group_size"),
-                };
-            }
-
-            var fi = new FriendInfo
-            {
-                SteamId = steamIdStr,
-                Username = username,
-                State = state,
-                IsInPuck = isInPuck,
-                IsInOtherGame = isInGame && !isInPuck,
-                Presence = presence
-            };
-            friends.Add(fi);
-
-            if (isInPuck)
-                LogPresenceDiagnostics("rebuild", steamId, fi);
-        }
-
-        FriendInfoCache.Clear();
-        foreach (var f in friends)
-            FriendInfoCache[f.SteamId] = f;
-
-        foreach (var friend in friends)
-        {
-            Texture2D avatar = SteamIntegrationManager.GetAvatar(friend.SteamId, AvatarSize.Medium);
-            uiFriends.AddFriend(friend.SteamId, friend.Username, avatar);
-        }
-
-        friendsMap = BetterFriendsList.UIFriends_friendsMap
-            .GetValue(uiFriends) as Dictionary<string, TemplateContainer>;
-
-        // Walk friends once: render status labels and detect missing server
-        // previews in the same pass so LookupServerPreview (and its lock) is
-        // only hit once per friend.
-        bool needsServerNames = false;
-        if (friendsMap != null)
-        {
-            foreach (var friend in friends)
-            {
-                ServerPreviewData cachedPreview = null;
-                bool hasGroup = friend.Presence != null && !string.IsNullOrEmpty(friend.Presence.PlayerGroup);
-                if (hasGroup)
-                    cachedPreview = LookupServerPreview(friend.Presence.PlayerGroup);
-
-                if (friend.IsInPuck && hasGroup && cachedPreview == null)
-                    needsServerNames = true;
-
-                if (friendsMap.TryGetValue(friend.SteamId, out var container))
-                    AddStatusLabels(container, friend, cachedPreview);
-            }
-        }
-        else
-        {
-            foreach (var f in friends)
-            {
-                if (f.IsInPuck && f.Presence != null &&
-                    !string.IsNullOrEmpty(f.Presence.PlayerGroup) &&
-                    LookupServerPreview(f.Presence.PlayerGroup) == null)
-                {
-                    needsServerNames = true;
-                    break;
-                }
-            }
-        }
-
-        EnsureSearchField(friendsList);
-        ApplyFilter(friendsList);
-
-        if (needsServerNames && !_refreshInProgress)
-        {
-            _refreshInProgress = true;
-
-            var uiFriendsRef = uiFriends;
-            var friendsCopy = friends;
-
-            ServerNameFetcher.FetchServerNames((results) =>
-            {
-                _refreshInProgress = false;
-
-                lock (_serverCache)
-                {
-                    foreach (var kvp in results)
-                    {
-                        _serverCache[kvp.Key] = kvp.Value;
-                        int colonIdx = kvp.Key.LastIndexOf(':');
-                        if (colonIdx > 0)
-                        {
-                            ushort port;
-                            if (ushort.TryParse(kvp.Key.Substring(colonIdx + 1), out port))
-                                _portToEndpointKey[port] = kvp.Key;
-                        }
-                    }
-                }
-
-                UpdateServerLabels(uiFriendsRef, friendsCopy);
-            });
-        }
-        else if (!needsServerNames)
-        {
-            UpdateServerLabels(uiFriends, friends);
-        }
-    }
-
-    // requestPresence=false is used by the rich-presence callback path: the
-    // callback ONLY fires because Steam already has fresh data, so re-requesting
-    // there would fire the callback again — an endless UpdateSingleFriend loop.
-    public static void UpdateSingleFriend(UIFriendsController controller, string steamId, bool requestPresence = true)
-    {
-        var uiFriends = BetterFriendsList.UIFriendsController_uiFriends
-            .GetValue(controller) as UIFriends;
-        if (uiFriends == null)
-            return;
-
-        bool isFriend = SteamIntegrationManager.IsFriend(steamId);
-        bool isListed = uiFriends.IsFriendListed(steamId);
-
-        if (!isFriend)
-        {
-            if (isListed)
-            {
-                uiFriends.RemoveFriend(steamId);
-                FriendInfoCache.Remove(steamId);
-            }
-            return;
-        }
-
-        var puckAppId = SteamUtils.GetAppID();
-        var sid = new CSteamID(ulong.Parse(steamId));
+        var sid = new CSteamID(raw);
 
         FriendGameInfo_t gameInfo;
         bool isInGame = SteamFriends.GetFriendGamePlayed(sid, out gameInfo);
         bool isInPuck = isInGame && gameInfo.m_gameID.AppID() == puckAppId;
 
-        if (requestPresence)
-            SteamFriends.RequestFriendRichPresence(sid);
+        // Puck's rich presence carries an empty IP (host never sets
+        // ServerManager.IpAddress), so probe Steam's own game-server tracking
+        // as an alternate IP source. If m_unGameIP is non-zero we can ping it.
+        string username = SteamFriends.GetFriendPersonaName(sid);
+        if (isInPuck && Plugin.modSettings.DebugLoggingModeEnabled)
+            Plugin.LogDebug(
+                $"BFL GameInfo {username}: gameIP={FormatSteamGameIp(gameInfo.m_unGameIP)} " +
+                $"gamePort={gameInfo.m_usGamePort} queryPort={gameInfo.m_usQueryPort} " +
+                $"lobby={gameInfo.m_steamIDLobby}");
 
         PuckPresence presence = null;
         if (isInPuck)
@@ -746,165 +626,136 @@ public static class FriendsListHelper
             };
         }
 
-        string username = SteamFriends.GetFriendPersonaName(sid);
-        var state = SteamFriends.GetFriendPersonaState(sid);
-
         var info = new FriendInfo
         {
             SteamId = steamId,
             Username = username,
-            State = state,
+            State = SteamFriends.GetFriendPersonaState(sid),
             IsInPuck = isInPuck,
             IsInOtherGame = isInGame && !isInPuck,
             Presence = presence
         };
-        FriendInfoCache[steamId] = info;
 
         if (isInPuck)
-            LogPresenceDiagnostics("single", sid, info);
+            LogPresenceDiagnostics("update", sid, info);
 
-        Texture2D avatar = SteamIntegrationManager.GetAvatar(steamId, AvatarSize.Medium);
-
-        if (!isListed)
-        {
-            uiFriends.AddFriend(steamId, username, avatar);
-        }
-        else
-        {
-            uiFriends.UpdateFriend(steamId, username, avatar);
-        }
-
-        var friendsMap = BetterFriendsList.UIFriends_friendsMap
-            .GetValue(uiFriends) as Dictionary<string, TemplateContainer>;
-
-        if (friendsMap != null && friendsMap.ContainsKey(steamId))
-        {
-            var container = friendsMap[steamId];
-            ServerPreviewData cachedPreview = null;
-            if (presence != null && !string.IsNullOrEmpty(presence.PlayerGroup))
-                cachedPreview = LookupServerPreview(presence.PlayerGroup);
-
-            UpdateOrAddStatusLabels(container, info, cachedPreview);
-        }
-
-        AccessTools.Method(typeof(UIFriends), "SortFriends").Invoke(uiFriends, null);
-
-        if (info.IsInPuck && presence != null &&
-            !string.IsNullOrEmpty(presence.PlayerGroup) &&
-            LookupServerPreview(presence.PlayerGroup) == null &&
-            !_refreshInProgress)
-        {
-            _refreshInProgress = true;
-
-            var uiFriendsRef = uiFriends;
-            ServerNameFetcher.FetchServerNames((results) =>
-            {
-                _refreshInProgress = false;
-
-                lock (_serverCache)
-                {
-                    foreach (var kvp in results)
-                    {
-                        _serverCache[kvp.Key] = kvp.Value;
-                        int colonIdx = kvp.Key.LastIndexOf(':');
-                        if (colonIdx > 0)
-                        {
-                            ushort port;
-                            if (ushort.TryParse(kvp.Key.Substring(colonIdx + 1), out port))
-                                _portToEndpointKey[port] = kvp.Key;
-                        }
-                    }
-                }
-
-                var currentMap = BetterFriendsList.UIFriends_friendsMap
-                    .GetValue(uiFriendsRef) as Dictionary<string, TemplateContainer>;
-                if (currentMap == null) return;
-
-                foreach (var kvp in FriendInfoCache)
-                {
-                    var fi = kvp.Value;
-                    if (!fi.IsInPuck || fi.Presence == null ||
-                        string.IsNullOrEmpty(fi.Presence.PlayerGroup))
-                        continue;
-
-                    var preview = LookupServerPreview(fi.Presence.PlayerGroup);
-                    if (preview == null) continue;
-
-                    TemplateContainer container;
-                    if (!currentMap.TryGetValue(fi.SteamId, out container)) continue;
-
-                    var detailLabel = container.Q("DetailLabel");
-                    if (detailLabel != null && detailLabel is Label label)
-                    {
-                        label.text = GetDetailText(fi, preview);
-                    }
-                }
-            });
-        }
+        return info;
     }
 
-    private static void UpdateOrAddStatusLabels(TemplateContainer container, FriendInfo friend, ServerPreviewData preview)
+    // Ping the servers of in-Puck friends whose server preview we don't have
+    // yet, then repaint their detail labels. One fetch in flight at a time,
+    // and at most one per FetchIntervalSeconds: Render runs on every persona
+    // change while the panel is open, and an unresolvable server would
+    // otherwise be re-pinged on each one.
+    private const float FetchIntervalSeconds = 10f;
+    private static float _lastFetchAt = -999f;
+
+    internal static void FetchMissingServerNames()
+    {
+        if (_refreshInProgress) return;
+        if (Time.realtimeSinceStartup - _lastFetchAt < FetchIntervalSeconds) return;
+
+        bool needsServerNames = false;
+        foreach (var kvp in FriendInfoCache)
+        {
+            var f = kvp.Value;
+            if (f.IsInPuck && f.Presence != null &&
+                !string.IsNullOrEmpty(f.Presence.PlayerGroup) &&
+                LookupServerPreview(f.Presence.PlayerGroup) == null)
+            {
+                needsServerNames = true;
+                break;
+            }
+        }
+        if (!needsServerNames) return;
+
+        _refreshInProgress = true;
+        _lastFetchAt = Time.realtimeSinceStartup;
+        ServerNameFetcher.FetchServerNames((results) =>
+        {
+            _refreshInProgress = false;
+
+            lock (_serverCache)
+            {
+                foreach (var kvp in results)
+                {
+                    _serverCache[kvp.Key] = kvp.Value;
+                    int colonIdx = kvp.Key.LastIndexOf(':');
+                    if (colonIdx > 0)
+                    {
+                        ushort port;
+                        if (ushort.TryParse(kvp.Key.Substring(colonIdx + 1), out port))
+                            _portToEndpointKey[port] = kvp.Key;
+                    }
+                }
+            }
+
+            UpdateServerLabels();
+        });
+    }
+
+    internal static void UpdateOrAddStatusLabels(VisualElement container, FriendInfo friend, ServerPreviewData preview)
     {
         string statusText = GetStatusText(friend);
         Color statusColor = GetStatusColor(friend);
         string detailText = GetDetailText(friend, preview);
 
-        container.schedule.Execute(() =>
+        var friendElForMargin = container.Q<Friend>("Friend");
+        if (friendElForMargin != null)
+            ApplyInviteMargin(friendElForMargin);
+
+        var statusLabel = container.Q<Label>("StatusLabel");
+        if (statusLabel != null)
         {
-            var friendElForMargin = container.Q<Friend>("Friend");
-            if (friendElForMargin != null)
-                ApplyInviteMargin(friendElForMargin);
+            statusLabel.text = statusText;
+            statusLabel.style.color = statusColor;
 
-            var statusLabel = container.Q<Label>("StatusLabel");
-            if (statusLabel != null)
+            var detailLabel = container.Q<Label>("DetailLabel");
+            if (friend.IsInPuck)
             {
-                statusLabel.text = statusText;
-                statusLabel.style.color = statusColor;
-
-                var detailLabel = container.Q<Label>("DetailLabel");
-                if (friend.IsInPuck)
+                if (detailLabel != null)
                 {
-                    if (detailLabel != null)
+                    detailLabel.text = detailText ?? "...";
+                }
+                else
+                {
+                    var infoColumn = container.Q("InfoColumn");
+                    if (infoColumn != null)
                     {
-                        detailLabel.text = detailText ?? "...";
-                    }
-                    else
-                    {
-                        var infoColumn = container.Q("InfoColumn");
-                        if (infoColumn != null)
-                        {
-                            var newDetail = new Label(detailText ?? "...");
-                            newDetail.name = "DetailLabel";
-                            newDetail.style.fontSize = 9;
-                            newDetail.style.color = new Color(0.7f, 0.7f, 0.7f);
-                            newDetail.style.marginTop = -1;
-                            newDetail.style.overflow = Overflow.Visible;
-                            infoColumn.Add(newDetail);
-                        }
+                        var newDetail = new Label(detailText ?? "...");
+                        newDetail.name = "DetailLabel";
+                        newDetail.style.fontSize = 9;
+                        newDetail.style.color = new Color(0.7f, 0.7f, 0.7f);
+                        newDetail.style.marginTop = -1;
+                        newDetail.style.overflow = Overflow.Visible;
+                        infoColumn.Add(newDetail);
                     }
                 }
-                else if (detailLabel != null)
-                {
-                    detailLabel.RemoveFromHierarchy();
-                }
-
-                var friendEl = container.Q<Friend>("Friend");
-                if (friendEl != null)
-                {
-                    var existingJoin = friendEl.Q("JoinButton");
-                    if (friend.IsInPuck && existingJoin == null)
-                        AddJoinButton(friendEl, friend);
-                    else if (!friend.IsInPuck && existingJoin != null)
-                        existingJoin.RemoveFromHierarchy();
-                }
-                return;
+            }
+            else if (detailLabel != null)
+            {
+                detailLabel.RemoveFromHierarchy();
             }
 
-            AddStatusLabelsImmediate(container, friend, preview);
-        });
+            var friendEl = container.Q<Friend>("Friend");
+            if (friendEl != null)
+            {
+                // The button carries the endpoint it joins; replace it when
+                // the friend moved server or left Puck.
+                var existingJoin = friendEl.Q("JoinButtonContainer");
+                string target = friend.IsInPuck ? friend.Presence?.PlayerGroup : null;
+                if (existingJoin != null && existingJoin.userData as string != target)
+                    existingJoin.RemoveFromHierarchy();
+                if (friend.IsInPuck)
+                    AddJoinButton(friendEl, friend);
+            }
+            return;
+        }
+
+        AddStatusLabelsImmediate(container, friend, preview);
     }
 
-    private static void AddStatusLabelsImmediate(TemplateContainer container, FriendInfo friend, ServerPreviewData preview)
+    private static void AddStatusLabelsImmediate(VisualElement container, FriendInfo friend, ServerPreviewData preview)
     {
         string statusText = GetStatusText(friend);
         Color statusColor = GetStatusColor(friend);
@@ -984,13 +835,6 @@ public static class FriendsListHelper
         var invite = friendEl.Q("InviteIconButtonContainer");
         if (invite != null)
             invite.style.marginRight = 16;
-        else
-            friendEl.RegisterCallback<GeometryChangedEvent>(evt =>
-            {
-                var inv = friendEl.Q("InviteIconButtonContainer");
-                if (inv != null)
-                    inv.style.marginRight = 16;
-            });
     }
 
     private static void AddJoinButton(VisualElement friendEl, FriendInfo friend)
@@ -1015,18 +859,7 @@ public static class FriendsListHelper
 
         var inviteContainer = friendEl.Q("InviteIconButtonContainer");
         if (inviteContainer == null)
-        {
-            var capturedFriend = friend;
-            var capturedEl = friendEl;
-            friendEl.RegisterCallback<GeometryChangedEvent>(evt =>
-            {
-                if (capturedEl.Q("JoinButtonContainer") != null) return;
-                var invite = capturedEl.Q("InviteIconButtonContainer");
-                if (invite != null)
-                    InsertJoinButton(capturedEl, invite, capturedFriend);
-            });
             return;
-        }
 
         InsertJoinButton(friendEl, inviteContainer, friend);
     }
@@ -1047,15 +880,11 @@ public static class FriendsListHelper
         var joinBtn = new Button(() =>
         {
             Plugin.Log($"BFL: joining {ip}:{port}");
-            EventManager.TriggerEvent("Event_OnMainMenuClickJoinServer", new Dictionary<string, object>
-            {
-                { "ipAddress", ip },
-                { "port", port },
-                { "password", "" }
-            });
+            EventManager.Trigger(new ServerJoinRequested(ip, port, ""));
         });
         joinBtn.name = "JoinButtonContainer";
         joinBtn.text = "Join";
+        joinBtn.userData = pg;
 
         foreach (var cls in inviteContainer.GetClasses())
             joinBtn.AddToClassList(cls);
@@ -1081,86 +910,6 @@ public static class FriendsListHelper
 
         int inviteIdx = parent.IndexOf(inviteContainer);
         parent.Insert(inviteIdx, joinBtn);
-    }
-
-    private static void AddStatusLabels(TemplateContainer container, FriendInfo friend, ServerPreviewData preview)
-    {
-        string statusText = GetStatusText(friend);
-        Color statusColor = GetStatusColor(friend);
-        string detailText = GetDetailText(friend, preview);
-
-        container.schedule.Execute(() =>
-        {
-            var friendEl = container.Q<Friend>("Friend");
-            if (friendEl == null)
-                return;
-
-            ApplyInviteMargin(friendEl);
-
-            var userElement = friendEl.User;
-            if (userElement == null)
-                userElement = friendEl.Q<User>("User");
-            if (userElement == null)
-                return;
-
-            var usernameLabel = userElement.Q<Label>("UsernameLabel");
-            if (usernameLabel == null || userElement.Q("StatusLabel") != null)
-                return;
-
-            var parent = usernameLabel.parent;
-            if (parent == null)
-                return;
-
-            int idx = parent.IndexOf(usernameLabel);
-
-            var column = new VisualElement();
-            column.name = "InfoColumn";
-            column.style.flexDirection = FlexDirection.Column;
-            column.style.flexGrow = 1;
-            column.style.justifyContent = Justify.Center;
-
-            parent.Remove(usernameLabel);
-            column.Add(usernameLabel);
-
-            var statusLabel = new Label(statusText);
-            statusLabel.name = "StatusLabel";
-            statusLabel.style.fontSize = 10;
-            statusLabel.style.color = statusColor;
-            statusLabel.style.marginTop = -2;
-
-            column.Add(statusLabel);
-
-            if (friend.IsInPuck)
-            {
-                var detailLabel = new Label(detailText ?? "...");
-                detailLabel.name = "DetailLabel";
-                detailLabel.style.fontSize = 9;
-                detailLabel.style.color = new Color(0.7f, 0.7f, 0.7f);
-                detailLabel.style.marginTop = -1;
-                detailLabel.style.overflow = Overflow.Visible;
-                column.Add(detailLabel);
-            }
-
-            parent.Insert(idx, column);
-
-            AddJoinButton(friendEl, friend);
-
-            container.style.height = StyleKeyword.Auto;
-            container.style.overflow = Overflow.Visible;
-
-            friendEl.style.height = StyleKeyword.Auto;
-            friendEl.style.overflow = Overflow.Visible;
-
-            var userContainer = container.Q("UserContainer");
-            if (userContainer != null)
-            {
-                userContainer.style.height = StyleKeyword.Auto;
-                userContainer.style.overflow = Overflow.Visible;
-            }
-
-            userElement.style.height = StyleKeyword.Auto;
-            userElement.style.overflow = Overflow.Visible;
-        });
     }
 
     // Passive diagnostic: dump every rich-presence key/value Steam actually
@@ -1237,32 +986,29 @@ public static class FriendsListHelper
         return null;
     }
 
-    private static void UpdateServerLabels(UIFriends uiFriends, List<FriendInfo> friends)
+    // Repaint the detail line of every listed in-Puck friend whose server
+    // preview has resolved.
+    private static void UpdateServerLabels()
     {
-        var friendsMap = BetterFriendsList.UIFriends_friendsMap
-            .GetValue(uiFriends) as Dictionary<string, TemplateContainer>;
-
-        if (friendsMap == null)
+        var view = BetterFriendsList.View;
+        if (view == null || !view.IsInitialized)
+            return;
+        if (BetterFriendsList.UIFriends_friendRows.GetValue(view) is not KeyedElementList<string> rows)
             return;
 
-        foreach (var friend in friends)
+        foreach (var kvp in rows.Rows)
         {
-            if (friend.Presence == null || string.IsNullOrEmpty(friend.Presence.PlayerGroup))
+            if (!FriendInfoCache.TryGetValue(kvp.Key, out var friend))
                 continue;
-
-            if (!friendsMap.ContainsKey(friend.SteamId))
+            if (friend.Presence == null || string.IsNullOrEmpty(friend.Presence.PlayerGroup))
                 continue;
 
             var preview = LookupServerPreview(friend.Presence.PlayerGroup);
             if (preview == null)
                 continue;
 
-            var container = friendsMap[friend.SteamId];
-            var detailLabel = container.Q("DetailLabel");
-            if (detailLabel != null && detailLabel is Label label)
-            {
+            if (kvp.Value.Q("DetailLabel") is Label label)
                 label.text = GetDetailText(friend, preview);
-            }
         }
     }
 
@@ -1382,13 +1128,14 @@ public static class FriendsListHelper
     }
 }
 
+
 /// <summary>
 /// Fetches server names by directly TCP pinging the server addresses from friends' rich presence.
 /// The game's TCP preview server runs on the same port as the game server.
 /// </summary>
 public static class ServerNameFetcher
 {
-    // Max simultaneous preview pings. Bounds thread use while keeping resolution
+    // Max simultaneous preview pings. Bounds socket use while keeping resolution
     // fast when friends are spread across many servers.
     private const int PingConcurrency = 8;
 
@@ -1438,208 +1185,55 @@ public static class ServerNameFetcher
             return;
         }
 
-        Task.Run(() =>
+        Task.Run(async () =>
         {
-            // Ping concurrently with a bounded worker pool, mirroring
-            // UIServerBrowser: a sequential loop with 3s+3s timeouts each would
-            // take minutes when many friends are spread across many servers (or
-            // some are unreachable). Each worker blocks on its own I/O and drains
-            // a shared queue, so wall-clock is ~ceil(N / PingConcurrency) pings.
-            var queue = new ConcurrentQueue<string>(endpoints);
-            var results = new ConcurrentDictionary<string, ServerPreviewData>();
-            int workerCount = Math.Max(1, Math.Min(PingConcurrency, endpoints.Count));
-
-            var workers = new Task[workerCount];
-            for (int w = 0; w < workerCount; w++)
-            {
-                workers[w] = Task.Run(() =>
-                {
-                    while (queue.TryDequeue(out var addr))
-                    {
-                        try
-                        {
-                            int colonIdx = addr.LastIndexOf(':');
-                            string ip = addr.Substring(0, colonIdx);
-                            if (!ushort.TryParse(addr.Substring(colonIdx + 1), out var port))
-                                continue;
-
-                            var preview = PingServer(new EndPoint(ip, port), 3000, 3000);
-                            if (preview != null)
-                            {
-                                results[addr] = preview;
-                                Plugin.LogDebug($"BFL ping OK {addr} => \"{preview.name}\" {preview.players}/{preview.maxPlayers}");
-                            }
-                            else
-                            {
-                                Plugin.LogDebug($"BFL ping {addr} connected-or-timed-out but returned no preview");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Plugin.LogDebug($"BFL ping failed for {addr}: {ex.Message}");
-                        }
-                    }
-                });
-            }
-
-            Task.WaitAll(workers);
-
-            var final = new Dictionary<string, ServerPreviewData>(results);
-            BFLMainThreadDispatcher.Enqueue(() => callback?.Invoke(final));
-        });
-    }
-
-    private static ServerPreviewData PingServer(EndPoint endPoint, int connectTimeout, int responseTimeout)
-    {
-        var tcpClient = new TCPClient(endPoint, connectTimeout, 1000);
-        ServerPreviewData previewData = null;
-        var responseEvent = new ManualResetEventSlim(false);
-
-        tcpClient.OnConnected += () =>
-        {
-            string msg = "{\"type\":0}";
-            tcpClient.SendMessage(msg);
-        };
-
-        tcpClient.OnMessageReceived += (string message) =>
-        {
+            // Ping concurrently with a bounded number of in-flight pings, the
+            // same way the game's server browser does: a sequential loop would
+            // take ages when many friends are spread across many servers (or
+            // some are unreachable).
+            var results = new System.Collections.Concurrent.ConcurrentDictionary<string, ServerPreviewData>();
             try
             {
-                if (!message.Contains("\"type\":1"))
-                    return;
-
-                previewData = new ServerPreviewData
-                {
-                    name = ExtractJsonString(message, "name"),
-                    players = ExtractJsonInt(message, "players"),
-                    maxPlayers = ExtractJsonInt(message, "maxPlayers"),
-                    isPasswordProtected = message.Contains("\"isPasswordProtected\":true"),
-                    clientRequiredModIds = new string[0],
-                };
-                responseEvent.Set();
+                await TaskUtils.RunConcurrentlyAsync(endpoints, PingConcurrency,
+                    addr => PingOneAsync(addr, results), CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                Plugin.LogDebug($"BFL parse error from {endPoint}: {ex.Message}");
+                Plugin.LogDebug($"BFL ping wave failed: {ex.Message}");
             }
-        };
 
-        tcpClient.Connect();
-        if (tcpClient.IsConnected)
-        {
-            responseEvent.Wait(responseTimeout);
-            tcpClient.Disconnect();
-        }
-
-        return previewData;
+            var final = new Dictionary<string, ServerPreviewData>(results);
+            MainThread.Run(() => callback?.Invoke(final));
+        });
     }
 
-    private static string ExtractJsonString(string json, string key)
+    // One preview ping through the game's ServerPinger (the server browser's
+    // own TCP preview ping). It reports every improved sample; the last wins.
+    private static async Task PingOneAsync(string addr, System.Collections.Concurrent.ConcurrentDictionary<string, ServerPreviewData> results)
     {
-        string search = "\"" + key + "\":\"";
-        int start = json.IndexOf(search);
-        if (start < 0) return "";
-        start += search.Length;
-
-        int end = start;
-        while (end < json.Length)
+        try
         {
-            if (json[end] == '\\') { end += 2; continue; }
-            if (json[end] == '"') break;
-            end++;
-        }
-        if (end >= json.Length) return "";
+            int colonIdx = addr.LastIndexOf(':');
+            string ip = addr.Substring(0, colonIdx);
+            if (!ushort.TryParse(addr.Substring(colonIdx + 1), out var port))
+                return;
 
-        string raw = json.Substring(start, end - start);
-
-        var sb = new System.Text.StringBuilder(raw.Length);
-        for (int i = 0; i < raw.Length; i++)
-        {
-            if (raw[i] == '\\' && i + 1 < raw.Length)
+            ServerPreviewData preview = null;
+            bool ok = await ServerPinger.PingAsync(new EndPoint(ip, port), data => preview = data,
+                CancellationToken.None).ConfigureAwait(false);
+            if (ok && preview != null)
             {
-                char next = raw[i + 1];
-                if (next == 'u' && i + 5 < raw.Length)
-                {
-                    string hex = raw.Substring(i + 2, 4);
-                    int code;
-                    if (int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out code))
-                    {
-                        sb.Append((char)code);
-                        i += 5;
-                        continue;
-                    }
-                }
-                else if (next == '"') { sb.Append('"'); i++; continue; }
-                else if (next == '\\') { sb.Append('\\'); i++; continue; }
-                else if (next == '/') { sb.Append('/'); i++; continue; }
-                else if (next == 'n') { sb.Append('\n'); i++; continue; }
-                else if (next == 'r') { sb.Append('\r'); i++; continue; }
-                else if (next == 't') { sb.Append('\t'); i++; continue; }
+                results[addr] = preview;
+                Plugin.LogDebug($"BFL ping OK {addr} => \"{preview.name}\" {preview.players}/{preview.maxPlayers}");
             }
-            sb.Append(raw[i]);
-        }
-        return sb.ToString();
-    }
-
-    private static int ExtractJsonInt(string json, string key)
-    {
-        string search = "\"" + key + "\":";
-        int start = json.IndexOf(search);
-        if (start < 0) return 0;
-        start += search.Length;
-        int end = start;
-        while (end < json.Length && (char.IsDigit(json[end]) || json[end] == '-'))
-            end++;
-        int val;
-        int.TryParse(json.Substring(start, end - start), out val);
-        return val;
-    }
-}
-
-/// <summary>
-/// Local main-thread dispatcher for BFL's async callbacks. Kept private to this feature so
-/// it can be deleted cleanly with the rest of the file. If a shared dispatcher lands in the
-/// loader, swap calls over.
-/// </summary>
-internal class BFLMainThreadDispatcher : MonoBehaviour
-{
-    private static BFLMainThreadDispatcher _instance;
-    private static readonly Queue<Action> _queue = new Queue<Action>();
-
-    public static void Enqueue(Action action)
-    {
-        EnsureInstance();
-        lock (_queue)
-        {
-            _queue.Enqueue(action);
-        }
-    }
-
-    private static void EnsureInstance()
-    {
-        if (_instance == null)
-        {
-            var go = new GameObject("ToasterReskinLoader_BFL_Dispatcher");
-            _instance = go.AddComponent<BFLMainThreadDispatcher>();
-            UnityEngine.Object.DontDestroyOnLoad(go);
-        }
-    }
-
-    private void Update()
-    {
-        lock (_queue)
-        {
-            while (_queue.Count > 0)
+            else
             {
-                try
-                {
-                    _queue.Dequeue()?.Invoke();
-                }
-                catch (Exception ex)
-                {
-                    Plugin.LogError($"BFL dispatcher error: {ex.Message}");
-                }
+                Plugin.LogDebug($"BFL ping {addr} returned no preview");
             }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogDebug($"BFL ping failed for {addr}: {ex.Message}");
         }
     }
 }

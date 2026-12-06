@@ -87,10 +87,9 @@ public static class ReskinRegistry
             string msg = dupes.Count == 1
                 ? $"{worstCount} packs share unique-id '{firstId}'. Check logs."
                 : $"{dupes.Count} unique-ids are duplicated across packs. Check logs.";
-            MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                "Duplicate Pack IDs", msg, 8f);
+            ui.UITools.ShowToast("Duplicate Pack IDs", msg, ToastTone.Warning, 8f);
         }
-        catch { /* UIManager may not exist yet at startup; log already covers it */ }
+        catch { /* UIToasts may not exist yet at startup; log already covers it */ }
     }
 
     public static void LoadPackDirectory(string dir)

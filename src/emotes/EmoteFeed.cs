@@ -80,10 +80,10 @@ public class EmoteFeed : MonoBehaviour
     bool redrawScheduled;
     int connectionGeneration;
 
-    Action<Dictionary<string, object>> onSteamIdChanged;
-    Action<Dictionary<string, object>> onPlayerAdded;
-    Action<Dictionary<string, object>> onClientStarted;
-    Action<Dictionary<string, object>> onClientStopped;
+    Action<PlayerSteamIdChanged> onSteamIdChanged;
+    Action<PlayerSpawned> onPlayerSpawned;
+    Action<ClientStarted> onClientStarted;
+    Action<ClientStopped> onClientStopped;
 
     static Dictionary<string, RemoteEmote> NewNameMap()
     {
@@ -108,16 +108,16 @@ public class EmoteFeed : MonoBehaviour
             Plugin.LogError($"[Emotes] No local steam id: {e.Message}");
         }
 
-        feed.onSteamIdChanged = msg => feed.Refresh(msg.TryGetValue("newSteamId", out object id) ? id?.ToString() : null);
+        feed.onSteamIdChanged = msg => feed.Refresh(msg.NewSteamId.ToString());
         // A player's steam id is set before they spawn, so the id-changed event never fires on
-        // clients for a join; the player-added event is what marks one.
-        feed.onPlayerAdded = msg => feed.Refresh(msg.TryGetValue("player", out object p) && p is Player player ? player.SteamId.Value.ToString() : null);
+        // clients for a join; the player-spawned event is what marks one.
+        feed.onPlayerSpawned = msg => feed.Refresh(msg.Player != null && !msg.Player.IsReplay ? msg.Player.SteamId : null);
         feed.onClientStarted = _ => feed.OnClientStarted();
         feed.onClientStopped = _ => feed.OnClientStopped();
-        EventManager.AddEventListener("Event_Everyone_OnPlayerSteamIdChanged", feed.onSteamIdChanged);
-        EventManager.AddEventListener("Event_Everyone_OnPlayerAdded", feed.onPlayerAdded);
-        EventManager.AddEventListener("Event_OnClientStarted", feed.onClientStarted);
-        EventManager.AddEventListener("Event_OnClientStopped", feed.onClientStopped);
+        EventManager.Subscribe(feed.onSteamIdChanged);
+        EventManager.Subscribe(feed.onPlayerSpawned);
+        EventManager.Subscribe(feed.onClientStarted);
+        EventManager.Subscribe(feed.onClientStopped);
 
         feed.Request(feed.LocalSteamId);
         // Enabled mid-match: pick up the current server too.
@@ -130,10 +130,10 @@ public class EmoteFeed : MonoBehaviour
 
     public void Destroy()
     {
-        EventManager.RemoveEventListener("Event_Everyone_OnPlayerSteamIdChanged", onSteamIdChanged);
-        EventManager.RemoveEventListener("Event_Everyone_OnPlayerAdded", onPlayerAdded);
-        EventManager.RemoveEventListener("Event_OnClientStarted", onClientStarted);
-        EventManager.RemoveEventListener("Event_OnClientStopped", onClientStopped);
+        EventManager.Unsubscribe(onSteamIdChanged);
+        EventManager.Unsubscribe(onPlayerSpawned);
+        EventManager.Unsubscribe(onClientStarted);
+        EventManager.Unsubscribe(onClientStopped);
         foreach (Texture2D sheet in sheets.Values)
         {
             UnityEngine.Object.Destroy(sheet);
@@ -267,9 +267,9 @@ public class EmoteFeed : MonoBehaviour
         }
         try
         {
-            foreach (Player player in PlayerManager.Instance?.GetPlayers() ?? new List<Player>())
+            foreach (Player player in PlayerRegistry.GetPlayers())
             {
-                present.Add(player.SteamId.Value.ToString());
+                present.Add(player.SteamId);
             }
         }
         catch (Exception)
@@ -376,9 +376,9 @@ public class EmoteFeed : MonoBehaviour
         // Prefetch everyone already here; later arrivals come through the steam id event.
         try
         {
-            foreach (Player player in PlayerManager.Instance.GetPlayers())
+            foreach (Player player in PlayerRegistry.GetPlayers())
             {
-                Request(player.SteamId.Value.ToString());
+                Request(player.SteamId);
             }
         }
         catch (Exception e)

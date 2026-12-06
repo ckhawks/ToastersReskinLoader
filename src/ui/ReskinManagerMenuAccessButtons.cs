@@ -6,9 +6,13 @@ namespace ToasterReskinLoader.ui;
 
 public static class ReskinManagerMenuAccessButtons
 {
+    private const string ButtonName = "TRLReskinManagerButton";
+
     public static UIMainMenu mainMenu;
     public static Button mainMenuSettingsButton;
     public static Button pauseMenuSettingsButton;
+
+    private static bool uiReadySubscribed;
 
     static readonly FieldInfo _mainMenuSettingsButtonField = typeof(UIMainMenu)
         .GetField("settingsButton",
@@ -35,6 +39,8 @@ public static class ReskinManagerMenuAccessButtons
             Plugin.LogError("Container VisualElement not found (parent of settingsButton missing)!");
             return;
         }
+
+        if (containerVisualElement.Q<Button>(ButtonName) != null) return;
 
         Button reskinMenuButton = CreateReskinManagerMenuButton(pauseMenuSettingsButton);
 
@@ -66,6 +72,8 @@ public static class ReskinManagerMenuAccessButtons
             return;
         }
 
+        if (containerVisualElement.Q<Button>(ButtonName) != null) return;
+
         Button reskinMenuButton = CreateReskinManagerMenuButton(mainMenuSettingsButton);
 
         // Insert before exit game button if possible
@@ -94,6 +102,7 @@ public static class ReskinManagerMenuAccessButtons
     private static Button CreateReskinManagerMenuButton(Button referenceButton)
     {
         Button button = new Button();
+        button.name = ButtonName;
         button.text = "RESKIN MANAGER";
 
         // Copy USS classes from existing button to match the stylesheet
@@ -115,24 +124,56 @@ public static class ReskinManagerMenuAccessButtons
         }
     }
 
+    // b1494: the views only have their elements after UIManager's UIReady, which can come
+    // after plugin enable (local Plugins load in AfterSceneLoad, before UIManager.Start), and
+    // fires again on every UI reload with a fresh tree. Inject now if ready, and on each UIReady.
     public static void Setup()
     {
         Plugin.Log($"ReskinManagerMenuAccessButtons::Setup()");
-        var uiManager = MonoBehaviourSingleton<UIManager>.Instance;
-        mainMenu = uiManager.MainMenu;
-        ReskinManagerMenu.uiMainMenu = mainMenu;
-
-        LocateReferenceButtons();
-        AddReskinManagerMenuButtonToPauseMenu(uiManager.PauseMenu);
-        AddReskinManagerMenuButtonToMainMenu(mainMenu);
+        if (!uiReadySubscribed)
+        {
+            uiReadySubscribed = true;
+            EventManager.Subscribe<UIReady>(OnUIReady);
+        }
+        TryInject();
     }
 
-    private static void LocateReferenceButtons()
+    private static void OnUIReady(UIReady message)
     {
-        var uiManager = MonoBehaviourSingleton<UIManager>.Instance;
-        mainMenuSettingsButton = (Button)_mainMenuSettingsButtonField.GetValue(uiManager.MainMenu);
+        TryInject();
+    }
+
+    private static void TryInject()
+    {
+        try
+        {
+            mainMenu = UITools.GetView<UIMainMenu>();
+            var pauseMenu = UITools.GetView<UIPauseMenu>();
+            ReskinManagerMenu.uiMainMenu = mainMenu;
+            if (mainMenu == null || pauseMenu == null || !mainMenu.IsInitialized || !pauseMenu.IsInitialized)
+                return;
+
+            // Register the menu's own view now so its (empty) host is attached before the
+            // first click, instead of one frame after it.
+            ReskinManagerMenu.EnsureView();
+
+            LocateReferenceButtons(pauseMenu);
+            if (pauseMenuSettingsButton != null)
+                AddReskinManagerMenuButtonToPauseMenu(pauseMenu);
+            if (mainMenuSettingsButton != null)
+                AddReskinManagerMenuButtonToMainMenu(mainMenu);
+        }
+        catch (System.Exception e)
+        {
+            Plugin.LogError($"ReskinManagerMenuAccessButtons injection failed: {e}");
+        }
+    }
+
+    private static void LocateReferenceButtons(UIPauseMenu pauseMenu)
+    {
+        mainMenuSettingsButton = (Button)_mainMenuSettingsButtonField?.GetValue(mainMenu);
         Plugin.Log($"Located main menu settings button: {mainMenuSettingsButton}");
-        pauseMenuSettingsButton = (Button)_pauseMenuSettingsButtonField.GetValue(uiManager.PauseMenu);
+        pauseMenuSettingsButton = (Button)_pauseMenuSettingsButtonField?.GetValue(pauseMenu);
         Plugin.Log($"Located pause menu settings button: {pauseMenuSettingsButton}");
     }
 }

@@ -114,7 +114,8 @@ public sealed class StartupLoader : MonoBehaviour
     {
         try
         {
-            var root = MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+            // RootVisualElement is null until the game's first UIReady; skip the overlay then.
+            var root = GameSingleton<UIManager>.Instance?.RootVisualElement;
             if (root == null) return;
 
             _overlay = new VisualElement();

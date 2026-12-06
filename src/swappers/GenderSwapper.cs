@@ -165,7 +165,7 @@ public static class GenderSwapper
         {
             ulong clientId = player.OwnerClientId;
             ApplyForMesh(player.PlayerBody.PlayerMesh, female, clientId);
-            Plugin.LogDebug($"[Gender] Applied {(female ? "female" : "male")} model to {player.Username.Value}");
+            Plugin.LogDebug($"[Gender] Applied {(female ? "female" : "male")} model to {player.Username}");
         }
         catch (Exception ex)
         {

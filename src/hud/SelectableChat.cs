@@ -24,17 +24,18 @@ internal static class SelectableChat
     private static bool Enabled =>
         Settings.Current?.enableChatDragSelect ?? true;
 
-    [HarmonyPatch(typeof(UIChat), "AddChatMessage")]
+    // b1494 removed UIChat.AddChatMessage; every chat row is built by CreateChatMessageRow.
+    // The row isn't in the message list yet and its label text is written right after, so
+    // the copy handler reads the text when clicked.
+    [HarmonyPatch(typeof(UIChat), "CreateChatMessageRow")]
     private static class Chat_MakeSelectable_Postfix
     {
-        private static void Postfix(UIChat __instance, ChatMessage chatMessage)
+        private static void Postfix(UIChatMessage __result)
         {
             if (!Enabled) return;
             try
             {
-                var messages = AccessTools.Field(typeof(UIChat), "messages")?.GetValue(__instance) as VisualElement;
-                if (messages == null || messages.childCount == 0) return;
-                var child = messages[messages.childCount - 1];
+                var child = __result?.VisualElement;
                 if (child == null) return;
 
                 child.pickingMode = PickingMode.Position;

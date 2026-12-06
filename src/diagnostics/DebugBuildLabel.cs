@@ -4,7 +4,9 @@ using ToasterReskinLoader.core;
 
 namespace ToasterReskinLoader.diagnostics;
 
-[HarmonyPatch(typeof(UIDebug), nameof(UIDebug.SetBuild))]
+// b1494: SetBuild is private, called once from UIDebug.Initialize with
+// "PUCK B<version> <date> <time>".
+[HarmonyPatch(typeof(UIDebug), "SetBuild")]
 internal static class DebugBuildLabelPatch
 {
     static void Prefix(ref string text)

@@ -76,7 +76,7 @@ public static class StickSwapper
             // Reset to normal skin
             if (reskin == null || reskin.Path == null)
             {
-                stickMesh.SetSkinID(stick.Player.GetPlayerStickSkinID(), stick.Player.Team);
+                stickMesh.SetSkinID(stick.Player.Loadout.StickSkinID, stick.Player.Team);
                 return;
             }
 

@@ -45,7 +45,7 @@ public class EmoteInput : MonoBehaviour
     VisualElement chat;
     TextField textField;
     VisualElement root;
-    bool originalFocusRequiresMouse;
+    UIInputCapture originalInputCapture;
     int handledFrame = -10;
 
     VisualElement suggestBox;
@@ -120,10 +120,10 @@ public class EmoteInput : MonoBehaviour
         EmoteFeed.SetsChanged += instance.onSetsChanged;
 
         // If the chat UI already exists, attach now; otherwise ChatInitializePatch attaches later.
-        UIManager uiManager = MonoBehaviourSingleton<UIManager>.Instance;
-        if (uiManager != null && uiManager.Chat != null && textFieldField.GetValue(uiManager.Chat) != null)
+        UIChat chat = ToasterReskinLoader.hud.ChatViewLocator.Chat;
+        if (chat != null && chat.IsInitialized && textFieldField.GetValue(chat) != null)
         {
-            instance.Attach(uiManager.Chat);
+            instance.Attach(chat);
         }
         return instance;
     }
@@ -178,10 +178,13 @@ public class EmoteInput : MonoBehaviour
         BuildSuggestBox();
         BuildPicker();
 
-        // The picker needs a free cursor while typing.
-        originalFocusRequiresMouse = ui.FocusRequiresMouse;
-        ui.FocusRequiresMouse = true;
-        Plugin.Log($"[Emotes] Chat input attached (FocusRequiresMouse was {originalFocusRequiresMouse}).");
+        // The picker needs a free cursor while typing (b1235's FocusRequiresMouse).
+        originalInputCapture = ui.InputCapture;
+        if (ui.InputCapture == UIInputCapture.None)
+        {
+            ui.InputCapture = UIInputCapture.WhileFocused;
+        }
+        Plugin.Log($"[Emotes] Chat input attached (InputCapture was {originalInputCapture}).");
     }
 
     void Detach()
@@ -200,7 +203,7 @@ public class EmoteInput : MonoBehaviour
         pickerButton?.RemoveFromHierarchy();
         picker?.RemoveFromHierarchy();
         suggestRows.Clear();
-        uiChat.FocusRequiresMouse = originalFocusRequiresMouse;
+        uiChat.InputCapture = originalInputCapture;
         uiChat = null;
     }
 

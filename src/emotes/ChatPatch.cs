@@ -4,14 +4,18 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using ToasterReskinLoader.core;
+using ToasterReskinLoader.hud;
 using UnityEngine.UIElements;
 
 namespace ToasterReskinLoader.emotes;
 
 // Chat side of emotes. A message's :name: codes resolve for its sender (server set first,
-// then the sender's personal set), so AddChatMessage records who sent the message being
+// then the sender's personal set), so CreateChatMessageRow records who sent the message being
 // formatted. Each message keeps its raw text so it can be re-rendered when a sender's set
 // arrives after the message did, and so copying a line gives back the typed :name: codes.
+//
+// b1494's UIChat keeps the parsed content on the row (UIChatMessage.Content) and rewrites the
+// label from it on every render, so a re-render changes the row's Content, not just the label.
 //
 // Records live as long as their label does, because they are also how EmoteFeed knows which
 // emotes are still on screen: an emote in any live line must keep its atlas cell.
@@ -21,6 +25,7 @@ public static class EmoteChat
 
     class Record
     {
+        public UIChatMessage Row;
         public Label Label;
         public ScrollView ScrollView;
         public string Sender;
@@ -112,7 +117,7 @@ public static class EmoteChat
         }
     }
 
-    // Set by the AddChatMessage prefix for the duration of that call.
+    // Set by the CreateChatMessageRow prefix for the duration of that call.
     static string currentSender;
     static string currentRaw;
     static string currentFormatted;
@@ -159,28 +164,34 @@ public static class EmoteChat
         return currentFormatted;
     }
 
-    internal static void EndMessage(UIChat chat, List<UIChatMessage> messages)
+    // The row is not in the chat yet and its label has no text: UIChat adds it and writes the
+    // label from row.Content right after this returns.
+    internal static void EndMessage(UIChatMessage row, ScrollView scrollView)
     {
         string raw = currentRaw;
         string formatted = currentFormatted;
         string sender = currentSender;
         currentSender = currentRaw = currentFormatted = null;
-        if (raw == null || messages.Count == 0 || raw.IndexOf(':') < 0)
+        if (raw == null || row?.VisualElement == null || raw.IndexOf(':') < 0)
+        {
+            return;
+        }
+        // Another mod changed the parsed content after us; it isn't ours to track then.
+        if (row.Content == null || !row.Content.EndsWith(formatted, StringComparison.Ordinal))
         {
             return;
         }
 
-        // Another mod can split a line into several labels; the content is in the last one.
-        Label label = messages[messages.Count - 1].VisualElement.Query<Label>().ToList()
-            .LastOrDefault(l => l.text != null && l.text.EndsWith(formatted, StringComparison.Ordinal));
+        Label label = row.VisualElement.Q<Label>();
         if (label == null)
         {
             return;
         }
         records.AddLast(new Record
         {
+            Row = row,
             Label = label,
-            ScrollView = label.GetFirstAncestorOfType<ScrollView>(),
+            ScrollView = scrollView,
             Sender = sender,
             Raw = raw,
             Formatted = formatted,
@@ -188,7 +199,7 @@ public static class EmoteChat
         });
         if (formatted.Contains("<sprite"))
         {
-            EmoteHover.Track(label);
+            EmoteHover.Track(label, scrollView?.contentViewport);
         }
     }
 
@@ -196,6 +207,7 @@ public static class EmoteChat
     // when the server set changed (steamIds == null).
     static void OnSetsChanged(ICollection<string> steamIds)
     {
+        bool changed = false;
         for (LinkedListNode<Record> node = records.First; node != null;)
         {
             LinkedListNode<Record> next = node.Next;
@@ -206,27 +218,39 @@ public static class EmoteChat
             }
             else if (steamIds == null || (record.Sender != null && steamIds.Contains(record.Sender)))
             {
-                Rerender(record);
+                changed |= Rerender(record);
             }
             node = next;
         }
+        // The chat rewrites each label from its row's Content when it renders.
+        if (changed)
+        {
+            ChatViewLocator.MarkDirty(ChatViewLocator.Chat);
+        }
     }
 
-    static void Rerender(Record record)
+    static bool Rerender(Record record)
     {
         string formatted = Format(record.Sender, record.Raw);
-        string text = record.Label.text ?? "";
-        if (formatted == record.Formatted || !text.EndsWith(record.Formatted, StringComparison.Ordinal))
+        string content = record.Row.Content ?? "";
+        if (formatted == record.Formatted || !content.EndsWith(record.Formatted, StringComparison.Ordinal))
         {
-            return;
+            return false;
         }
-        record.Label.text = text.Substring(0, text.Length - record.Formatted.Length) + formatted;
+        record.Row.Content = content.Substring(0, content.Length - record.Formatted.Length) + formatted;
+        // Update the label now too; a hidden chat doesn't render until it shows again.
+        string text = record.Label.text ?? "";
+        if (text.EndsWith(record.Formatted, StringComparison.Ordinal))
+        {
+            record.Label.text = text.Substring(0, text.Length - record.Formatted.Length) + formatted;
+        }
         record.Formatted = formatted;
         record.Ids = IdsIn(formatted);
         if (formatted.Contains("<sprite"))
         {
-            EmoteHover.Track(record.Label);
+            EmoteHover.Track(record.Label, record.ScrollView?.contentViewport);
         }
+        return true;
     }
 
     // A chat line's text with emotes turned back into the :name: codes that were typed.
@@ -243,7 +267,10 @@ public static class EmoteChat
     }
 }
 
-[HarmonyPatch(typeof(UIChat), nameof(UIChat.AddChatMessage))]
+// b1494: UIChat.AddChatMessage is gone. Each new ChatMessage in ChatRegistry gets a row from
+// CreateChatMessageRow, which calls ParseChatContent once and stores the result as the row's
+// Content.
+[HarmonyPatch(typeof(UIChat), "CreateChatMessageRow")]
 public static class ChatAddPrefixPatch
 {
     [HarmonyPrefix]
@@ -260,7 +287,7 @@ public static class ChatAddPrefixPatch
     }
 }
 
-// ParseChatContent runs after the game strips player-typed rich text and filters characters,
+// ParseChatContent runs after the game escapes player-typed rich text and filters characters,
 // so the sprite tags added here are the only tags in player messages.
 [HarmonyPatch(typeof(UIChat), "ParseChatContent")]
 public static class ChatParsePatch
@@ -279,20 +306,19 @@ public static class ChatParsePatch
     }
 }
 
-// Runs after TRL's NumberedNames (Priority.Last - 100) so it sees the row's final labels.
-[HarmonyPatch(typeof(UIChat), nameof(UIChat.AddChatMessage))]
+[HarmonyPatch(typeof(UIChat), "CreateChatMessageRow")]
 [HarmonyPriority(Priority.Last - 200)]
 public static class ChatAddPostfixPatch
 {
-    static readonly AccessTools.FieldRef<UIChat, List<UIChatMessage>> uiChatMessages =
-        AccessTools.FieldRefAccess<UIChat, List<UIChatMessage>>("uiChatMessages");
+    static readonly AccessTools.FieldRef<UIChat, ScrollView> scrollView =
+        AccessTools.FieldRefAccess<UIChat, ScrollView>("scrollView");
 
     [HarmonyPostfix]
-    public static void Postfix(UIChat __instance)
+    public static void Postfix(UIChat __instance, UIChatMessage __result)
     {
         try
         {
-            EmoteChat.EndMessage(__instance, uiChatMessages(__instance));
+            EmoteChat.EndMessage(__result, scrollView(__instance));
         }
         catch (Exception e)
         {

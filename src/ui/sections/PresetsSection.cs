@@ -916,8 +916,5 @@ public static class PresetsSection
     }
 
     private static void Toast(string title, string message)
-    {
-        try { MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(title, message, 5f); }
-        catch { /* UIManager may not be ready */ }
-    }
+        => UITools.ShowToast(title, message, ToastTone.Info, 5f);
 }

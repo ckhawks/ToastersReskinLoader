@@ -7,10 +7,6 @@ namespace ToasterReskinLoader.ui.sections;
 
 public static class ArenaSection
 {
-    static readonly FieldInfo _showPlayerUsernamesToggleField = typeof(UISettings)
-        .GetField("showPlayerUsernamesToggle", 
-            BindingFlags.Instance | BindingFlags.NonPublic);
-    
     public static void CreateSection(VisualElement contentScrollViewContent)
     {
         VisualElement hangarRow = UITools.CreateConfigurationRow();
@@ -120,6 +116,22 @@ public static class ArenaSection
         );
         scoreboardRow.Add(scoreboardToggle);
         contentScrollViewContent.Add(scoreboardRow);
+
+        VisualElement bannersRow = UITools.CreateConfigurationRow();
+        bannersRow.Add(UITools.CreateConfigurationLabel("Enable Banners"));
+
+        Toggle bannersToggle = UITools.CreateConfigurationCheckbox(ReskinProfileManager.currentProfile.bannersEnabled);
+        bannersToggle.value = ReskinProfileManager.currentProfile.bannersEnabled;
+        bannersToggle.RegisterCallback<ChangeEvent<bool>>(
+            new EventCallback<ChangeEvent<bool>>(evt =>
+            {
+                ReskinProfileManager.currentProfile.bannersEnabled = evt.newValue;
+                ReskinProfileManager.SaveProfile();
+                ArenaSwapper.UpdateBannersState();
+            })
+        );
+        bannersRow.Add(bannersToggle);
+        contentScrollViewContent.Add(bannersRow);
         
         var iceReskins = ReskinRegistry.GetReskinChoices("rink_ice", out var unchangedIce);
         UITools.AddReskinDropdownRow(contentScrollViewContent, "Ice", iceReskins,

@@ -1,23 +1,21 @@
 // Server browser tweaks:
-//   * Reset sort to PLAYERS%-descending every time the browser opens so
-//     populated servers float to the top by default. (Vanilla defaults to
-//     Name-ascending because both sort enums default to 0.)
 //   * Repurpose the vanilla PLAYERS column: rename its header to
 //     PLAYERS% and override its sort comparator to use the
 //     players / maxPlayers ratio (capped at GameplayFullCap) instead of
-//     absolute player count.
+//     absolute player count. (b1494 already opens the browser sorted
+//     Players-descending, so no reset-on-open is needed.)
 //   * Saved-password indicator: rows that match an entry in
 //     SavedServerPasswords have the vanilla "passwordProtected" USS class
 //     stripped (suppressing the default lock icon) and get a GREEN lock
-//     label inserted immediately after NameLabel so it sits right next to
-//     the wrench (modded) icon. Green padlock = "locked, but your saved
+//     label inserted at the front of the row's icon strip, right before the
+//     wrench (modded) icon. Green padlock = "locked, but your saved
 //     password auto-fills"; the vanilla lock still means "locked, no saved
 //     password".
-//   * Favorites: ★/☆ button at the start of every row. Clicking adds /
-//     removes the ip:port from cfg.favoriteServers (with the friendly
-//     name cached so the QoL management UI can render it offline).
-//     Favorited rows always sort above non-favorites regardless of the
-//     active column.
+//   * Favorites: ★ button at the start of every favorited row. Clicking it
+//     removes the ip:port from cfg.favoriteServers; adding happens from the
+//     right-click menu (with the friendly name cached so the QoL management
+//     UI can render it offline). Favorited rows always sort above
+//     non-favorites regardless of the active column.
 //   * Row hover tooltip: when the row has the modded wrench icon, the
 //     tooltip shows a "Required Mods" title and lists each required mod
 //     with its install status (so a quick hover answers "can I join
@@ -26,18 +24,23 @@
 //     own more-specific tooltip, so hovering precisely on it still shows
 //     the badge text.
 //
-// The baseline sort/ratio tweaks (PLAYERS%-descending reset on open,
-// ratio-based PLAYERS% column) ride on cfg.enableServerBrowserSortTweaks,
-// which defaults ON — so the "populated servers float to the top" QoL
-// works out of the box. The favorites/blocks extras are gated separately:
-// cfg.enableServerFavorites (★ button + favorites-first tier) and
-// cfg.enableServerBlocks (right-click block + hide blocked rows). The
-// vanilla `ServerSortType` and `ServerSortDirection` enums are internal —
-// we set their fields via AccessTools and use the raw int values (Name=0,
-// Players=1, Ping=2; Ascending=0, Descending=1).
+// b1494 rebuilt the browser on a generic Table / TableRows<EndPoint>: rows
+// are keyed by EndPoint, previews live in UIServerBrowser's private
+// endPointPreviewDataMap, and the row hooks are private methods we postfix:
+// UpdateServerRow (per-row styling), IsServerShown (filter predicate) and
+// ComparePlayers / ComparePing / CompareServerNames (the bound sort
+// comparisons, so both a header click and a re-sort go through them).
+//
+// The baseline sort/ratio tweaks (ratio-based PLAYERS% column) ride on
+// cfg.enableServerBrowserSortTweaks, which defaults ON — so the "populated
+// servers float to the top" QoL works out of the box. The favorites/blocks
+// extras are gated separately: cfg.enableServerFavorites (★ button +
+// favorites-first tier) and cfg.enableServerBlocks (right-click block +
+// hide blocked rows).
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -48,16 +51,9 @@ namespace ToasterReskinLoader.serverbrowser;
 
 internal static class ServerBrowserSort
 {
-    private const int SortType_Name    = 0;
-    private const int SortType_Players = 1;
-    private const int SortType_Ping    = 2;
-    private const int SortDir_Ascending  = 0;
-    private const int SortDir_Descending = 1;
-
     private const string UnlockBadgeName  = "ToasterSavedPwUnlock";
     private const string FavStarName      = "ToasterFavoriteStar";
     private const string ContextMenuName  = "ToasterServerContextMenu";
-    private const string RowMarkerClass   = "toaster-row-ctx-hooked";
     private const string TooltipMarkerCls = "toaster-row-tt-hooked";
     private const string HoverTooltipName = "ToasterServerHoverTooltip";
 
@@ -84,12 +80,9 @@ internal static class ServerBrowserSort
     // off (which is the default config, where savedServerPasswords is on).
     private static bool SavedPasswordsEnabled =>
         Settings.Current?.enableSavedServerPasswords ?? false;
-    // The baseline sort/ratio tweaks — reset to PLAYERS%-descending on
-    // open, the ratio-based PLAYERS% column, and the favorites-first sort
-    // tier — ride on their OWN default-on flag, independent of the
-    // favorites/blocks stores layered on top. This is the out-of-the-box
-    // QoL the file header describes; gating it on favorites/blocks (which
-    // default off) silently disabled it.
+    // The baseline sort/ratio tweaks — the ratio-based PLAYERS% column —
+    // ride on their OWN default-on flag, independent of the favorites/blocks
+    // stores layered on top.
     private static bool SortTweaksEnabled =>
         Settings.Current?.enableServerBrowserSortTweaks ?? true;
     // The favorites/blocks scaffolding: ★ button, right-click context
@@ -104,7 +97,7 @@ internal static class ServerBrowserSort
     //     because vanilla resolved them at Mod.Initialize.
     //   * For mods the user doesn't have, we kick off
     //     SteamWorkshopManager.GetItemDetails on the first hover and
-    //     listen for Event_OnSteamWorkshopItemDetails to backfill.
+    //     listen for SteamWorkshopItemDetailsReceived to backfill.
     //     Next hover will show the resolved title.
     private static readonly Dictionary<string, string> _modTitleCache = new Dictionary<string, string>();
     private static readonly HashSet<string> _modDetailsRequested = new HashSet<string>();
@@ -117,19 +110,17 @@ internal static class ServerBrowserSort
         _initialized = true;
         try
         {
-            EventManager.AddEventListener("Event_OnSteamWorkshopItemDetails", OnSteamWorkshopItemDetails);
+            EventManager.Subscribe<SteamWorkshopItemDetailsReceived>(OnSteamWorkshopItemDetails);
         }
         catch (Exception e) { Plugin.LogWarning("[QoL] ServerBrowserSort init failed: " + e.Message); }
     }
 
-    private static void OnSteamWorkshopItemDetails(Dictionary<string, object> msg)
+    private static void OnSteamWorkshopItemDetails(SteamWorkshopItemDetailsReceived msg)
     {
         try
         {
-            string id    = msg.TryGetValue("id",    out var idObj)    ? idObj    as string : null;
-            string title = msg.TryGetValue("title", out var titleObj) ? titleObj as string : null;
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(title))
-                _modTitleCache[id] = title;
+            if (!string.IsNullOrEmpty(msg.Id) && !string.IsNullOrEmpty(msg.Title))
+                _modTitleCache[msg.Id] = msg.Title;
         }
         catch { }
     }
@@ -293,43 +284,86 @@ internal static class ServerBrowserSort
 
     // ─────────────────────────── reflection helpers ───────────────────────
 
-    internal static Dictionary<EndPoint, VisualElement> GetMap(UIServerBrowser ui)
-    {
-        var f = AccessTools.Field(typeof(UIServerBrowser), "endPointVisualElementMap");
-        return f?.GetValue(ui) as Dictionary<EndPoint, VisualElement>;
-    }
+    private static readonly FieldInfo PreviewMapField =
+        AccessTools.Field(typeof(UIServerBrowser), "endPointPreviewDataMap");
+    private static readonly FieldInfo RowsField =
+        AccessTools.Field(typeof(UIServerBrowser), "serverRows");
+    private static readonly FieldInfo TableField =
+        AccessTools.Field(typeof(UIServerBrowser), "serverTable");
+    private static readonly FieldInfo ShowFullToggleField =
+        AccessTools.Field(typeof(UIServerBrowser), "showFullToggle");
+    private static readonly MethodInfo FilterServersMethod =
+        AccessTools.Method(typeof(UIServerBrowser), "FilterServers");
+    private static readonly MethodInfo SortServersMethod =
+        AccessTools.Method(typeof(UIServerBrowser), "SortServers");
+    // TableRows<EndPoint>.Rows is not public; its row map is the
+    // KeyedElementList in the private `rows` field.
+    private static readonly FieldInfo RowListField =
+        AccessTools.Field(typeof(TableRows<EndPoint>), "rows");
+
+    // The server browser view (a component on the UIManager object), or
+    // null before the UI scene exists.
+    internal static UIServerBrowser CurrentBrowser()
+        => GameSingleton<UIManager>.Instance?.GetComponent<UIServerBrowser>();
+
+    internal static Dictionary<EndPoint, ServerPreviewData> GetPreviewMap(UIServerBrowser ui)
+        => ui == null ? null : PreviewMapField?.GetValue(ui) as Dictionary<EndPoint, ServerPreviewData>;
 
     internal static ServerPreviewData GetPreview(UIServerBrowser ui, EndPoint ep)
     {
-        var map = GetMap(ui);
-        if (map == null || ep == null || !map.TryGetValue(ep, out var rowElem)) return null;
-        return GetPreviewFromRow(rowElem);
+        var map = GetPreviewMap(ui);
+        if (map == null || ep == null) return null;
+        return map.TryGetValue(ep, out var pd) ? pd : null;
     }
 
-    // Pull the ServerPreviewData straight off a row element (the value
-    // side of endPointVisualElementMap), skipping the endpoint→row map
-    // lookup. Used by the sort precompute, which already has the row.
-    internal static ServerPreviewData GetPreviewFromRow(VisualElement rowElem)
+    internal static TableRows<EndPoint> GetRows(UIServerBrowser ui)
+        => ui == null ? null : RowsField?.GetValue(ui) as TableRows<EndPoint>;
+
+    // Every (endpoint, row) pair currently in the table.
+    internal static List<KeyValuePair<EndPoint, VisualElement>> SnapshotRows(UIServerBrowser ui)
     {
-        var server = rowElem?.Q<VisualElement>("Server");
-        var ud = server?.userData as Dictionary<string, object>;
-        if (ud == null) return null;
-        return ud.TryGetValue("previewData", out var pd) ? pd as ServerPreviewData : null;
+        var result = new List<KeyValuePair<EndPoint, VisualElement>>();
+        var rows = GetRows(ui);
+        if (rows == null) return result;
+        if (RowListField?.GetValue(rows) is not KeyedElementList<EndPoint> list) return result;
+        foreach (var kv in list.Rows)
+            result.Add(kv);
+        return result;
     }
 
-    private static int GetSortType(UIServerBrowser ui)
+    // Re-run vanilla's row styling (and so every UpdateServerRow postfix)
+    // for one row / all rows.
+    internal static void UpdateRow(UIServerBrowser ui, EndPoint ep)
     {
-        var f = AccessTools.Field(typeof(UIServerBrowser), "sortType");
-        var v = f?.GetValue(ui);
-        return v != null ? Convert.ToInt32(v) : SortType_Name;
+        try { GetRows(ui)?.Update(ep); }
+        catch (Exception e) { Debug.LogWarning("[QoL] server row update failed: " + e.Message); }
     }
 
-    private static int GetSortDirection(UIServerBrowser ui)
+    internal static void UpdateAllRows(UIServerBrowser ui)
     {
-        var f = AccessTools.Field(typeof(UIServerBrowser), "sortDirection");
-        var v = f?.GetValue(ui);
-        return v != null ? Convert.ToInt32(v) : SortDir_Ascending;
+        try { GetRows(ui)?.UpdateAll(); }
+        catch (Exception e) { Debug.LogWarning("[QoL] server rows update failed: " + e.Message); }
     }
+
+    internal static void FilterServers(UIServerBrowser ui)
+    {
+        if (ui == null || !ui.IsInitialized) return;
+        try { FilterServersMethod?.Invoke(ui, null); }
+        catch (Exception e) { Debug.LogWarning("[QoL] FilterServers failed: " + e.Message); }
+    }
+
+    internal static void SortServers(UIServerBrowser ui)
+    {
+        if (ui == null || !ui.IsInitialized) return;
+        try { SortServersMethod?.Invoke(ui, null); }
+        catch (Exception e) { Debug.LogWarning("[QoL] SortServers failed: " + e.Message); }
+    }
+
+    // Row layout (b1494): a ".table-row" element with one cell per column,
+    // named after the column ("Name", "Players", "Ping"). The Name cell is
+    // a flex row of NameLabel (grows) followed by "Config", which holds the
+    // PasswordProtectedIcon / ModdedIcon that the row's USS classes reveal.
+    internal static VisualElement NameCell(VisualElement row) => row?.Q<VisualElement>("Name");
 
     internal static string MakeKey(EndPoint ep)
         => ep == null ? null : ep.ipAddress + ":" + ep.port;
@@ -337,135 +371,116 @@ internal static class ServerBrowserSort
     // ─────────────────────────── live toggle refresh ──────────────────────
     //
     // The QoL settings rows flip cfg.enableServerFavorites / cfg.enableServerBlocks, but
-    // the patched methods only short-circuit on the *next* call. If the
+    // the patched methods only apply on the *next* row update. If the
     // browser is already open the user sees the prior frame's mutations
-    // (PLAYERS% header, 🔓 badges, stripped passwordProtected class)
-    // until something else triggers a re-render. This method drives that
-    // re-render explicitly. When the feature is ON it's a no-op because
-    // the postfixes already do the right work; when it's OFF it forces
-    // vanilla's StyleSortButtons / StyleServer / SortServers to run with
-    // our postfixes short-circuiting, leaving the UI in vanilla state.
+    // (PLAYERS% header, badges, stripped passwordProtected class) until
+    // something else triggers a re-render. This method drives that
+    // re-render explicitly: every row is re-styled (vanilla UpdateServerRow
+    // + our postfixes), then re-filtered and re-sorted.
     public static void RefreshForCurrentBrowser()
     {
         try
         {
-            var ui = MonoBehaviourSingleton<UIManager>.Instance;
-            var browser = ui?.ServerBrowser;
-            if (browser == null) return;
-            if (!browser.IsVisible) return;
+            var browser = CurrentBrowser();
+            if (browser == null || !browser.IsInitialized) return;
 
-            // Strip the ★ button + 🔓 badge and any open context menu
-            // when disabled — vanilla StyleServer doesn't know about any
-            // of these so without an explicit clear they'd persist on
-            // every row. We deliberately do NOT drop the row/tooltip
-            // marker classes: the registered MouseMove / right-click
-            // handlers self-gate on Enabled, so leaving the markers in
-            // place keeps each handler attached exactly once. Clearing
-            // them re-stacked a fresh handler on every re-enable.
+            // Strip the ★ button and any open context menu when disabled —
+            // the UpdateServerRow postfix only removes the star from rows it
+            // sees, so clear them all explicitly here.
             if (!Enabled)
             {
                 CloseContextMenu();
-                var map = GetMap(browser);
-                if (map != null)
-                {
-                    foreach (var kv in map)
-                    {
-                        var row = kv.Value?.Q<VisualElement>("Server");
-                        if (row == null) continue;
-                        row.Q<Button>(FavStarName)?.RemoveFromHierarchy();
-                        row.Q<Label>(UnlockBadgeName)?.RemoveFromHierarchy();
-                        ApplyNameIndent(row, row.Q<Label>("NameLabel"));
-                    }
-                }
+                foreach (var kv in SnapshotRows(browser))
+                    kv.Value?.Q<Button>(FavStarName)?.RemoveFromHierarchy();
+            }
+            if (!Enabled && !SavedPasswordsEnabled && !OfficialServerBadges.Enabled)
+            {
                 _hoverTooltip?.RemoveFromHierarchy();
                 _hoverTooltip = null;
-                // Unhide anything we previously hid via the block filter
-                // so the user gets the vanilla list back instantly. The
-                // FilterServers call below would also do this except for
-                // rows the user blocked while the feature was on — those
-                // need an explicit un-display.
-                if (map != null)
-                {
-                    foreach (var kv in map)
-                    {
-                        if (kv.Value != null) kv.Value.style.display = DisplayStyle.Flex;
-                    }
-                }
             }
 
-            // Vanilla StyleSortButtons rewrites playersButton.text
-            // unconditionally — calling it with the feature disabled
-            // restores "PLAYERS" / "▼ PLAYERS" / "▲ PLAYERS" cleanly.
-            AccessTools.Method(typeof(UIServerBrowser), "StyleSortButtons")?.Invoke(browser, null);
-
-            // Re-run StyleServer for every row. With the feature ON our
-            // postfix re-adds the 🔓 badge; with it OFF the postfix
-            // short-circuits and vanilla's passwordProtected class re-
-            // applies normally.
-            var styleServer = AccessTools.Method(typeof(UIServerBrowser), "StyleServer");
-            if (styleServer != null)
-            {
-                var map = GetMap(browser);
-                if (map != null)
-                {
-                    foreach (var ep in map.Keys)
-                        styleServer.Invoke(browser, new object[] { ep });
-                }
-            }
-
-            // Re-sort: vanilla's sort runs first, then our postfix decides
-            // whether to apply ratio-mode. Filters are unaffected.
-            AccessTools.Method(typeof(UIServerBrowser), "SortServers")?.Invoke(browser, null);
+            ApplyPlayersTitle(browser);
+            UpdateAllRows(browser);
+            FilterServers(browser);
+            SortServers(browser);
         }
         catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks refresh failed: " + e.Message); }
     }
 
-    // ─────────────────────────── Show: reset default sort ─────────────────
+    // ─────────────────────────── Initialize: hooks ────────────────────────
 
-    [HarmonyPatch(typeof(UIServerBrowser), "Show")]
-    private static class Show_ResetDefault_Postfix
+    // Initialize re-runs after every UI reload against a fresh table and a
+    // fresh TableRows, so the per-instance hooks are re-attached each time.
+    [HarmonyPatch(typeof(UIServerBrowser), "Initialize")]
+    private static class Initialize_Hooks_Postfix
     {
-        private static void Postfix(UIServerBrowser __instance, bool __result)
+        private static void Postfix(UIServerBrowser __instance)
         {
-            if (!SortTweaksEnabled && !Enabled && !SavedPasswordsEnabled) return;
-            if (__instance == null) return;
             try
             {
-                // B1117 defaults the browser to Players-descending on open, so we
-                // no longer force the default sort here (doing so would fight the
-                // game's new sort-arrow state). Our SortServers postfix below still
-                // layers the fill-ratio PLAYERS% ordering + favorites-first tier on
-                // top of whatever column is active.
+                _table = TableField?.GetValue(__instance) as UI.Table;
+                ApplyPlayersTitle(__instance);
 
-                // Re-style every server row so badges show up retroactively
-                // when the feature was enabled while the browser already
-                // had data. StyleServer is the entry point that adds our
-                // saved-password badge.
-                var map = GetMap(__instance);
-                if (map != null)
+                var rows = GetRows(__instance);
+                if (rows != null)
                 {
-                    var styleServer = AccessTools.Method(typeof(UIServerBrowser), "StyleServer");
-                    if (styleServer != null)
+                    var browserRef = __instance;
+                    rows.RowContextClicked += (endPoint, row, position) =>
                     {
-                        foreach (var ep in map.Keys)
-                            styleServer.Invoke(__instance, new object[] { ep });
-                    }
+                        if (!Enabled) return;
+                        ShowContextMenu(browserRef, endPoint, row, position);
+                    };
                 }
-
-                // Re-run vanilla filtering after our StyleServer pass.
-                // BrowserFilterPersistence's Show postfix sets toggle
-                // values (firing ChangeEvent → vanilla FilterServers),
-                // but Harmony postfix ordering is undefined — if our
-                // postfix lands BEFORE persistence, the saved toggle
-                // values applied later won't re-trigger filtering on
-                // rows whose previewData was already populated from a
-                // prior session of the browser. A direct FilterServers
-                // here guarantees the visible set matches the current
-                // toggle state.
-                AccessTools.Method(typeof(UIServerBrowser), "FilterServers")?.Invoke(__instance, null);
-                AccessTools.Method(typeof(UIServerBrowser), "SortServers")?.Invoke(__instance, null);
             }
-            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks Show postfix failed: " + e.Message); }
+            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks Initialize postfix failed: " + e.Message); }
+        }
+    }
+
+    // The table the comparators read the sort direction from.
+    private static UI.Table _table;
+
+    // Vanilla titles the column "PLAYERS"; sort arrows are drawn separately
+    // by the table, so the title is a plain word swap.
+    private static void ApplyPlayersTitle(UIServerBrowser ui)
+    {
+        try
+        {
+            var table = TableField?.GetValue(ui) as UI.Table;
+            if (table == null) return;
+            foreach (var column in table.GetColumns())
+            {
+                if (column == null || column.name != "Players") continue;
+                string title = column.Title ?? "";
+                if (SortTweaksEnabled && !title.Contains("PLAYERS%"))
+                    column.Title = title.Replace("PLAYERS", "PLAYERS%");
+                else if (!SortTweaksEnabled && title.Contains("PLAYERS%"))
+                    column.Title = title.Replace("PLAYERS%", "PLAYERS");
+            }
+        }
+        catch { }
+    }
+
+    // ─────────────────────────── HandleShown: re-apply ────────────────────
+
+    [HarmonyPatch(typeof(UIServerBrowser), "HandleShown")]
+    private static class HandleShown_Reapply_Postfix
+    {
+        private static void Postfix(UIServerBrowser __instance)
+        {
+            if (!SortTweaksEnabled && !Enabled && !SavedPasswordsEnabled) return;
+            if (__instance == null || !__instance.IsInitialized) return;
+            try
+            {
+                // Re-style every row so badges show up retroactively when a
+                // feature was enabled while the browser already had data,
+                // then re-filter / re-sort so the visible set matches the
+                // current toggle state (BrowserFilterPersistence may have
+                // just written saved filter values).
+                UpdateAllRows(__instance);
+                FilterServers(__instance);
+                SortServers(__instance);
+            }
+            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks HandleShown postfix failed: " + e.Message); }
         }
     }
 
@@ -478,98 +493,65 @@ internal static class ServerBrowserSort
     //   * the opt-in "treat 12+ as full" filter below.
     internal const int GameplayFullCap = 12;
 
-    // ─────────────────────────── SortServers postfix ──────────────────────
+    // ─────────────────────────── sort comparators ─────────────────────────
     //
-    // Vanilla's SortServers ran first. We re-sort with a primary tier of
-    // "favorites above non-favorites" plus a secondary tier matching the
-    // active column. The PLAYERS column uses our capped ratio (see
-    // GameplayFullCap); NAME / PING replicate vanilla's comparator so
-    // the visible order matches the column the user clicked on.
-    // Per-row sort key, precomputed once per SortServers call so the
-    // comparator is a pure dictionary lookup instead of — per comparison —
-    // two linear scans of the endpoint map plus a UI subtree query. Struct
-    // so a missing-row lookup yields harmless zeroed defaults.
-    private struct RowSortKey
-    {
-        public bool   IsFav;
-        public float  Ratio;
-        public int    Ping;
-        public string Name;
-    }
+    // TableRows sorts with the comparison bound to the active column and
+    // negates it for a descending column, then falls back to the
+    // CompareServerNames tie-breaker. We postfix all three comparators:
+    //   * ComparePlayers → our capped ratio instead of absolute count.
+    //   * every comparator → favorites first. The tier is applied before
+    //     the table's negation, so we pre-negate it for a descending
+    //     column; it is never reached as a tie-breaker, because the primary
+    //     comparison already returned non-zero for a favorite mismatch.
 
-    // Fallback for a serverList child with no endpoint-map entry (shouldn't
-    // happen, but keeps a phantom row sorting to the bottom — ratio -1,
-    // max ping, empty name — exactly as the old per-row lookup did).
-    private static readonly RowSortKey MissingRow =
-        new RowSortKey { IsFav = false, Ratio = -1f, Ping = int.MaxValue, Name = "" };
-
-    [HarmonyPatch(typeof(UIServerBrowser), "SortServers")]
-    private static class SortServers_FavoritesAndRatio_Postfix
+    [HarmonyPatch(typeof(UIServerBrowser), "ComparePlayers")]
+    private static class ComparePlayers_Ratio_Postfix
     {
-        private static void Postfix(UIServerBrowser __instance)
+        private static void Postfix(UIServerBrowser __instance, EndPoint endPointA, EndPoint endPointB, ref int __result)
         {
             if (!SortTweaksEnabled) return;
             try
             {
-                var serverList = AccessTools.Field(typeof(UIServerBrowser), "serverList")?.GetValue(__instance) as VisualElement;
-                if (serverList == null) return;
-                int sortType = GetSortType(__instance);
-                int sortDir  = GetSortDirection(__instance);
-                int dirMul   = sortDir == SortDir_Ascending ? 1 : -1;
-
-                // One pass over the endpoint map builds row → sort-key, so
-                // the comparator below is O(1) per comparison. Previously
-                // each comparison re-scanned the whole map twice
-                // (GetEndPointFromRow) and ran a Q<VisualElement>("Server")
-                // subtree query — O(n² log n) per sort on a few-hundred-row
-                // list, and the sort fires on every open + favorite toggle.
-                var map = GetMap(__instance);
-                bool favoritesOn = FavoritesEnabled;
-                var keys = new Dictionary<VisualElement, RowSortKey>(map?.Count ?? 0);
-                if (map != null)
-                {
-                    foreach (var kv in map)
-                    {
-                        var rowElem = kv.Value;
-                        if (rowElem == null) continue;
-                        var pd = GetPreviewFromRow(rowElem);
-                        keys[rowElem] = new RowSortKey
-                        {
-                            IsFav = favoritesOn && IsFavorite(MakeKey(kv.Key)),
-                            Ratio = ComputeRatio(pd),
-                            Ping  = pd?.ping ?? int.MaxValue,
-                            Name  = pd?.name ?? (kv.Key?.ToString() ?? ""),
-                        };
-                    }
-                }
-
-                serverList.hierarchy.Sort(delegate(VisualElement a, VisualElement b)
-                {
-                    var ka = keys.TryGetValue(a, out var va) ? va : MissingRow;
-                    var kb = keys.TryGetValue(b, out var vb) ? vb : MissingRow;
-
-                    // Tier 1: favorites first regardless of column.
-                    if (ka.IsFav != kb.IsFav) return ka.IsFav ? -1 : 1;
-
-                    int cmp;
-                    switch (sortType)
-                    {
-                        case SortType_Players:
-                            cmp = ka.Ratio.CompareTo(kb.Ratio) * dirMul;
-                            if (cmp != 0) return cmp;
-                            return string.Compare(ka.Name, kb.Name, StringComparison.Ordinal);
-                        case SortType_Ping:
-                            cmp = ka.Ping.CompareTo(kb.Ping) * dirMul;
-                            if (cmp != 0) return cmp;
-                            return string.Compare(ka.Name, kb.Name, StringComparison.Ordinal);
-                        case SortType_Name:
-                        default:
-                            return string.Compare(ka.Name, kb.Name, StringComparison.Ordinal) * dirMul;
-                    }
-                });
+                var map = GetPreviewMap(__instance);
+                if (map == null) return;
+                float ra = ComputeRatio(map.TryGetValue(endPointA, out var a) ? a : null);
+                float rb = ComputeRatio(map.TryGetValue(endPointB, out var b) ? b : null);
+                __result = ra.CompareTo(rb);
+                ApplyFavoriteTier(endPointA, endPointB, ref __result);
             }
-            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks SortServers postfix failed: " + e.Message); }
+            catch { }
         }
+    }
+
+    [HarmonyPatch(typeof(UIServerBrowser), "ComparePing")]
+    private static class ComparePing_Favorites_Postfix
+    {
+        private static void Postfix(EndPoint endPointA, EndPoint endPointB, ref int __result)
+        {
+            if (!SortTweaksEnabled) return;
+            ApplyFavoriteTier(endPointA, endPointB, ref __result);
+        }
+    }
+
+    [HarmonyPatch(typeof(UIServerBrowser), "CompareServerNames")]
+    private static class CompareServerNames_Favorites_Postfix
+    {
+        private static void Postfix(EndPoint endPointA, EndPoint endPointB, ref int __result)
+        {
+            if (!SortTweaksEnabled) return;
+            ApplyFavoriteTier(endPointA, endPointB, ref __result);
+        }
+    }
+
+    private static void ApplyFavoriteTier(EndPoint a, EndPoint b, ref int result)
+    {
+        if (!FavoritesEnabled) return;
+        bool fa = IsFavorite(MakeKey(a));
+        bool fb = IsFavorite(MakeKey(b));
+        if (fa == fb) return;
+        int tier = fa ? -1 : 1;
+        bool descending = _table != null && _table.SortDirection == UI.TableSortDirection.Descending;
+        result = descending ? -tier : tier;
     }
 
     // min(players, cap) / min(maxPlayers, cap). Returns -1 for missing
@@ -583,44 +565,40 @@ internal static class ServerBrowserSort
         return m <= 0 ? -1f : (float)p / m;
     }
 
-    // ─────────────────────────── FilterServer postfix: extra hides ───────
+    // ─────────────────────────── IsServerShown postfix: extra hides ──────
     //
-    // Vanilla FilterServer assigns the row's display style based on its
-    // filter conditions. We layer on top, forcing display = None
-    // regardless of vanilla's decision, for two cases:
+    // Vanilla IsServerShown is the table's filter predicate. We layer on
+    // top, forcing "hidden" regardless of vanilla's decision, for two cases:
     //   1. the user blocked this ip:port; or
     //   2. "treat 12+ as full" is on, the vanilla "show full servers"
     //      toggle is off, and the row is at or over GameplayFullCap.
     // Both are hide-only — neither ever un-hides a row vanilla rejected.
-    [HarmonyPatch(typeof(UIServerBrowser), "FilterServer")]
-    private static class FilterServer_HideExtra_Postfix
+    [HarmonyPatch(typeof(UIServerBrowser), "IsServerShown")]
+    private static class IsServerShown_HideExtra_Postfix
     {
-        private static void Postfix(UIServerBrowser __instance, EndPoint endPoint)
+        private static void Postfix(UIServerBrowser __instance, EndPoint endPoint, ref bool __result)
         {
-            if (endPoint == null) return;
+            if (!__result || endPoint == null) return;
             if (!BlocksEnabled && !Treat12AsFullEnabled) return;
             try
             {
-                var map = GetMap(__instance);
-                if (map == null || !map.TryGetValue(endPoint, out var row) || row == null) return;
-
                 if (BlocksEnabled && IsBlocked(MakeKey(endPoint)))
                 {
-                    row.style.display = DisplayStyle.None;
+                    __result = false;
                     return;
                 }
 
                 if (Treat12AsFullEnabled && !ShowFullServers(__instance))
                 {
-                    var pd = GetPreviewFromRow(row);
+                    var pd = GetPreview(__instance, endPoint);
                     // players == 0 also means "not pinged yet" for
                     // cache-seeded rows, so an unknown row is never hidden
                     // by this filter — it only ever hides on a real count.
                     if (pd != null && pd.players >= GameplayFullCap)
-                        row.style.display = DisplayStyle.None;
+                        __result = false;
                 }
             }
-            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks FilterServer postfix failed: " + e.Message); }
+            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks IsServerShown postfix failed: " + e.Message); }
         }
     }
 
@@ -637,8 +615,7 @@ internal static class ServerBrowserSort
     {
         try
         {
-            var toggle = AccessTools.Field(typeof(UIServerBrowser), "showFullToggle")?.GetValue(ui) as Toggle;
-            if (toggle != null) return toggle.value;
+            if (ShowFullToggleField?.GetValue(ui) is Toggle toggle) return toggle.value;
         }
         catch { }
         return Settings.Current?.browserShowFull ?? true;
@@ -646,125 +623,102 @@ internal static class ServerBrowserSort
 
     // Re-run vanilla's filter pass over the open browser. Used when the
     // "treat 12+ as full" toggle flips in the settings menu: vanilla
-    // FilterServers resets every row's display from its own conditions and
-    // our postfix re-applies (or no longer applies) the extra hides, so
-    // this handles both directions without tracking which rows we hid.
+    // FilterServers re-evaluates every row through IsServerShown, so our
+    // postfix re-applies (or no longer applies) the extra hides in both
+    // directions without tracking which rows we hid.
     public static void RefreshFiltersForCurrentBrowser()
     {
         try
         {
-            var browser = MonoBehaviourSingleton<UIManager>.Instance?.ServerBrowser;
-            if (browser == null || !browser.IsVisible) return;
-            AccessTools.Method(typeof(UIServerBrowser), "FilterServers")?.Invoke(browser, null);
-            AccessTools.Method(typeof(UIServerBrowser), "SortServers")?.Invoke(browser, null);
+            var browser = CurrentBrowser();
+            if (browser == null || !browser.IsInitialized) return;
+            FilterServers(browser);
+            SortServers(browser);
         }
         catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks filter refresh failed: " + e.Message); }
     }
 
-    // ─────────────────────────── StyleSortButtons postfix ─────────────────
-    //
-    // Vanilla just set the PLAYERS button text to one of
-    //   "PLAYERS" / "▼ PLAYERS" / "▲ PLAYERS". Replace the word so the
-    // header reads PLAYERS% (the column is now a ratio sort).
-    [HarmonyPatch(typeof(UIServerBrowser), "StyleSortButtons")]
-    private static class StyleSortButtons_RenameToPercent_Postfix
+    // Width of the favorite star button, sized to its glyph.
+    private const int StarWidth = 22;
+
+    // Keeps the front of the Name cell in a fixed order: favorite star,
+    // then the official-community badge, then NameLabel. Both this file's
+    // UpdateServerRow postfix and OfficialServerBadges insert into the
+    // cell, so whichever runs last still lands on the same order. The cell
+    // is a flex row in b1494, so plain flex children sit in front of the
+    // name without any margin bookkeeping.
+    internal static void OrderNameCell(VisualElement nameCell)
     {
-        private static void Postfix(UIServerBrowser __instance)
+        if (nameCell == null) return;
+        int idx = 0;
+        var star = nameCell.Q<Button>(FavStarName);
+        if (star != null && star.parent == nameCell)
         {
-            if (!SortTweaksEnabled) return;
-            try
-            {
-                var playersBtn = AccessTools.Field(typeof(UIServerBrowser), "playersButton")?.GetValue(__instance) as Button;
-                if (playersBtn == null) return;
-                if (!string.IsNullOrEmpty(playersBtn.text) && playersBtn.text.Contains("PLAYERS") && !playersBtn.text.Contains("PLAYERS%"))
-                {
-                    playersBtn.text = playersBtn.text.Replace("PLAYERS", "PLAYERS%");
-                }
-            }
-            catch { }
+            if (nameCell.IndexOf(star) != idx) { star.RemoveFromHierarchy(); nameCell.Insert(idx, star); }
+            idx++;
+        }
+        var badge = OfficialServerBadges.BadgeOn(nameCell);
+        if (badge != null && badge.parent == nameCell)
+        {
+            if (nameCell.IndexOf(badge) != idx) { badge.RemoveFromHierarchy(); nameCell.Insert(idx, badge); }
         }
     }
 
-    // Star width budget we reserve via NameLabel.marginLeft when a row
-    // is favorited so the star doesn't visually overlap the server name.
-    // Vanilla NameLabel ignores flex siblings prepended via Insert(0),
-    // so we use an absolute-positioned star + matching marginLeft on
-    // NameLabel instead.
-    private const int StarReservedWidth = 22;
-
-    // NameLabel's left margin makes room for everything absolutely
-    // positioned in front of the name: the favorite star and the
-    // official-community badge after it. Both this file's
-    // StyleServer postfix and OfficialServerBadges call this, so whichever
-    // runs last still lands on the same total.
-    internal static void ApplyNameIndent(VisualElement serverRow, Label nameLabel)
-    {
-        if (serverRow == null || nameLabel == null) return;
-        int star = serverRow.Q<Button>(FavStarName) != null ? StarReservedWidth : 0;
-        float indent = star + OfficialServerBadges.LeftIndentFor(serverRow, nameLabel, star);
-        nameLabel.style.marginLeft = indent > 0
-            ? new StyleLength(indent)
-            : new StyleLength(StyleKeyword.Null);
-    }
-
-    // ─────────────────────────── StyleServer postfix: badges ──────────────
+    // ─────────────────────────── UpdateServerRow postfix: badges ──────────
     //
     // Two injections:
     //   1. ★ favorite button — ONLY rendered on rows that are already
     //      favorited. Clicking it un-favorites. Adding a NEW favorite
-    //      happens via the right-click context menu (registered below).
-    //   2. 🔓 saved-password indicator (when we have a saved entry for
-    //      this ip:port). Placed immediately after NameLabel so it sits
-    //      directly left of the wrench (modded) icon — mirroring how the
-    //      vanilla 🔒 + 🛠 cluster in the same flex slot. We also strip
-    //      the "passwordProtected" USS class for those rows to suppress
-    //      the vanilla lock so they don't double up.
-    [HarmonyPatch(typeof(UIServerBrowser), "StyleServer")]
-    private static class StyleServer_AddBadges_Postfix
+    //      happens via the right-click context menu (hooked in Initialize).
+    //   2. Green lock saved-password indicator (when we have a saved entry
+    //      for this ip:port), placed at the front of the Config icon strip
+    //      so it sits directly left of the wrench (modded) icon. We also
+    //      strip the "passwordProtected" USS class for those rows to
+    //      suppress the vanilla lock so they don't double up.
+    [HarmonyPatch(typeof(UIServerBrowser), "UpdateServerRow")]
+    private static class UpdateServerRow_AddBadges_Postfix
     {
-        private static void Postfix(UIServerBrowser __instance, EndPoint endPoint)
+        private static void Postfix(UIServerBrowser __instance, EndPoint endPoint, VisualElement row)
         {
             // Run when favorites/blocks are on (★ + context menu + tooltip)
-            // OR when saved passwords are on (🔓 badge only). The favorites
-            // star, context-menu hook, and hover tooltip below each check
-            // Enabled/FavoritesEnabled independently, so a saved-passwords-
-            // only pass falls through to just the 🔓 badge.
-            if (!Enabled && !SavedPasswordsEnabled && !OfficialServerBadges.Enabled) return;
-            if (__instance == null || endPoint == null) return;
+            // OR when saved passwords are on (lock badge only). The favorites
+            // star and hover tooltip below each check Enabled /
+            // FavoritesEnabled independently, so a saved-passwords-only pass
+            // falls through to just the lock badge.
+            if (!Enabled && !SavedPasswordsEnabled && !OfficialServerBadges.Enabled)
+            {
+                row?.Q<Label>(UnlockBadgeName)?.RemoveFromHierarchy();
+                return;
+            }
+            if (__instance == null || endPoint == null || row == null) return;
             try
             {
-                var map = GetMap(__instance);
-                if (map == null || !map.TryGetValue(endPoint, out var rowElem) || rowElem == null) return;
-                var serverRow = rowElem.Q<VisualElement>("Server");
-                if (serverRow == null) return;
+                var nameCell = NameCell(row);
+                if (nameCell == null) return;
                 string key = MakeKey(endPoint);
-
-                var nameLabel = serverRow.Q<Label>("NameLabel");
                 var previewData = GetPreview(__instance, endPoint);
 
-                // Favorite ★ — only present on favorited rows. The button
-                // is absolute-positioned so it lays on top of the row
-                // without disturbing the flex children; NameLabel gets a
-                // matching marginLeft to keep the server name out from
-                // under the star.
-                var existingStar = serverRow.Q<Button>(FavStarName);
+                // Favorite ★ — only present on favorited rows.
+                var existingStar = nameCell.Q<Button>(FavStarName);
                 if (FavoritesEnabled && IsFavorite(key))
                 {
                     if (existingStar == null)
                     {
+                        var browserRef = __instance;
                         var star = new Button(() =>
                         {
-                            string cachedName = GetPreview(__instance, endPoint)?.name ?? "";
+                            string cachedName = GetPreview(browserRef, endPoint)?.name ?? "";
                             ToggleFavorite(key, cachedName);
-                            // Force a row restyle on the next frame so the
-                            // now-unfavorited star vanishes cleanly (StyleServer
-                            // adds/removes the ★), then re-sort. Mutating the
-                            // hierarchy in our own click handler would race the
-                            // click pipeline, hence the deferred execute.
-                            serverRow.schedule.Execute(() =>
+                            // Restyle the row on the next frame so the
+                            // now-unfavorited star vanishes cleanly (the
+                            // postfix adds/removes the ★), then re-sort.
+                            // Mutating the hierarchy in our own click handler
+                            // would race the click pipeline, hence the
+                            // deferred execute.
+                            row.schedule.Execute(() =>
                             {
-                                AccessTools.Method(typeof(UIServerBrowser), "StyleServer")?.Invoke(__instance, new object[] { endPoint });
-                                AccessTools.Method(typeof(UIServerBrowser), "SortServers")?.Invoke(__instance, null);
+                                UpdateRow(browserRef, endPoint);
+                                SortServers(browserRef);
                             }).ExecuteLater(0);
                         })
                         {
@@ -772,23 +726,20 @@ internal static class ServerBrowserSort
                             text = GlyphStarFilled,
                         };
                         star.tooltip = "Unfavorite";
-                        star.style.position = Position.Absolute;
-                        star.style.left = 4;
-                        star.style.top = 0;
-                        // The game's own USS ('.server Button') forces every
-                        // Button in a row to 'position:absolute; width:100%;
-                        // height:100%' — that's how vanilla lays the invisible
-                        // full-row connect button over each row. Our star is a
-                        // Button too and is added LAST (so it sits on top of the
-                        // connect button), which means without an explicit size
-                        // it inherits width/height:100% and swallows EVERY click
-                        // on the row → clicking anywhere just unfavorites instead
-                        // of connecting. Pin the star to its glyph so the rest of
-                        // the row falls through to the connect button beneath.
-                        star.style.width = StarReservedWidth;
-                        star.style.height = new Length(100, LengthUnit.Percent);
-                        star.style.paddingLeft = 4;
-                        star.style.paddingRight = 4;
+                        // The whole row is clickable (TableRows joins the
+                        // server on a ClickEvent that bubbles up to the row),
+                        // so keep the star's click from reaching it — clicking
+                        // the star should only unfavorite, never connect.
+                        star.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
+                        // Pin the star to its glyph: a Button with no explicit
+                        // size can stretch over the row and swallow its clicks.
+                        star.style.width = StarWidth;
+                        star.style.flexShrink = 0;
+                        star.style.alignSelf = Align.Center;
+                        star.style.marginLeft = 0;
+                        star.style.marginRight = 0;
+                        star.style.paddingLeft = 0;
+                        star.style.paddingRight = 0;
                         star.style.paddingTop = 0;
                         star.style.paddingBottom = 0;
                         star.style.color = new Color(1f, 0.85f, 0.3f);
@@ -798,14 +749,14 @@ internal static class ServerBrowserSort
                         star.style.borderRightWidth = 0;
                         star.style.borderBottomWidth = 0;
                         star.style.borderLeftWidth = 0;
-                        serverRow.Add(star);
+                        nameCell.Insert(0, star);
                     }
                 }
                 else
                 {
                     existingStar?.RemoveFromHierarchy();
                 }
-                ApplyNameIndent(serverRow, nameLabel);
+                OrderNameCell(nameCell);
 
                 // Refresh the favorite's cached name when we see the
                 // server again with a fresh previewData — server owners
@@ -824,42 +775,16 @@ internal static class ServerBrowserSort
                     }
                 }
 
-                // Right-click context menu — registered once per row via
-                // a marker class so repeated StyleServer passes don't
-                // stack callbacks. Mirrors the b202 ServerQueue mod's
-                // contextual menu (Favorite / Block / Copy IP).
-                if (!serverRow.ClassListContains(RowMarkerClass))
-                {
-                    serverRow.AddToClassList(RowMarkerClass);
-                    var rowRef = serverRow;
-                    var browserRef = __instance;
-                    serverRow.RegisterCallback<PointerDownEvent>(evt =>
-                    {
-                        // Self-gate: the marker class persists across
-                        // favorites/blocks toggles (so the handler isn't
-                        // re-stacked), which means this can fire while the
-                        // feature is off — e.g. when the row was only hooked
-                        // for the saved-password badge.
-                        if (!Enabled) return;
-                        if (evt.button != 1) return; // right mouse only
-                        evt.StopPropagation();
-                        ShowContextMenu(browserRef, endPoint, rowRef, evt.position);
-                    });
-                }
-
-                // Saved-password indicator: replace the vanilla 🔒 lock with
-                // a 🔓 sitting immediately after NameLabel. The wrench
-                // (modded) icon is rendered into the same flex slot by
-                // vanilla USS, so anchoring our unlock to NameLabel's
-                // sibling-after-position puts 🔓 directly left of the
-                // wrench — matching how the vanilla 🔒 + 🛠 cluster.
-                bool willAutoFill = (Settings.Current?.enableSavedServerPasswords ?? false)
-                                    && HasSavedPasswordFor(key);
-                var unlock = serverRow.Q<Label>(UnlockBadgeName);
+                // Saved-password indicator: replace the vanilla lock with a
+                // green one at the front of the Config icon strip, directly
+                // left of the wrench.
+                bool willAutoFill = SavedPasswordsEnabled && HasSavedPasswordFor(key);
+                var config = nameCell.Q<VisualElement>("Config");
+                var unlock = row.Q<Label>(UnlockBadgeName);
                 if (willAutoFill)
                 {
-                    if (serverRow.ClassListContains("passwordProtected"))
-                        serverRow.RemoveFromClassList("passwordProtected");
+                    if (row.ClassListContains("passwordProtected"))
+                        row.RemoveFromClassList("passwordProtected");
 
                     if (unlock == null)
                     {
@@ -867,29 +792,17 @@ internal static class ServerBrowserSort
                         {
                             name = UnlockBadgeName,
                         };
-                        unlock.style.marginRight = 4;
                         unlock.style.color = new Color(0.4f, 0.9f, 0.4f);
                         unlock.style.unityFontStyleAndWeight = FontStyle.Bold;
+                        unlock.style.unityTextAlign = TextAnchor.MiddleCenter;
                         unlock.tooltip = "Saved password — auto-fills on join.";
                     }
 
-                    // Reposition each refresh so the unlock stays right
-                    // after NameLabel even if vanilla / another mod
-                    // shuffles children.
-                    if (nameLabel != null && nameLabel.parent != null)
+                    var host = config ?? nameCell;
+                    if (unlock.parent != host || host.IndexOf(unlock) != 0)
                     {
-                        int targetIdx = nameLabel.parent.IndexOf(nameLabel) + 1;
-                        if (unlock.parent != nameLabel.parent || nameLabel.parent.IndexOf(unlock) != targetIdx)
-                        {
-                            unlock.RemoveFromHierarchy();
-                            // Re-resolve index in case the remove shifted things.
-                            targetIdx = nameLabel.parent.IndexOf(nameLabel) + 1;
-                            nameLabel.parent.Insert(targetIdx, unlock);
-                        }
-                    }
-                    else if (unlock.parent == null)
-                    {
-                        serverRow.Add(unlock);
+                        unlock.RemoveFromHierarchy();
+                        host.Insert(0, unlock);
                     }
                 }
                 else if (unlock != null)
@@ -897,15 +810,14 @@ internal static class ServerBrowserSort
                     unlock.RemoveFromHierarchy();
                 }
 
-                // Row tooltip: combines wrench (modded) + lock (password)
-                // info. Vanilla's built-in UIToolkit tooltip property
-                // proved unreliable on these rows (Button children seem
-                // to absorb the hover event before the tooltip system
-                // resolves it), so we drive our own floating label via
-                // MouseEnter/MouseLeave instead.
-                AttachHoverTooltip(serverRow, () => ComputeRowTooltip(GetPreview(__instance, endPoint), key));
+                // Row tooltip: required-mods / community info. Driven by our
+                // own floating label (MouseMove over the icon strip) rather
+                // than the UIToolkit tooltip property, which the row's
+                // interactive children absorb.
+                var browser = __instance;
+                AttachHoverTooltip(row, () => ComputeRowTooltip(GetPreview(browser, endPoint), key));
             }
-            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks StyleServer postfix failed: " + e.Message); }
+            catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks UpdateServerRow postfix failed: " + e.Message); }
         }
     }
 
@@ -930,15 +842,15 @@ internal static class ServerBrowserSort
         row.AddToClassList(TooltipMarkerCls);
 
         // Tooltip should only appear when the cursor is over the wrench
-        // / lock icon strip — not the whole row. The icons render in
-        // vanilla's flex space between NameLabel and PlayersLabel, so
-        // we use those two elements' worldBounds as a live hit region.
+        // / lock icon strip — not the whole row. The icons render in the
+        // Name cell's "Config" strip after NameLabel, so we use NameLabel's
+        // right edge and the Name cell's right edge as a live hit region.
         // MouseMove drives show/hide so the tooltip appears or vanishes
         // as the cursor crosses the icon band, even within one hover.
         row.RegisterCallback<MouseMoveEvent>(evt =>
         {
             // Show whenever the row scaffolding is active — same condition
-            // StyleServer used to attach this handler. Gating on Enabled
+            // UpdateServerRow used to attach this handler. Gating on Enabled
             // alone hid the "Required Mods" tooltip in the default config
             // (saved passwords on, favorites/blocks off).
             if (!Enabled && !SavedPasswordsEnabled && !OfficialServerBadges.Enabled) { HideHoverTooltip(); return; }
@@ -967,26 +879,26 @@ internal static class ServerBrowserSort
         row.RegisterCallback<MouseLeaveEvent>(_ => HideHoverTooltip());
     }
 
-    // Hit region: between NameLabel's right edge and PlayersLabel's
-    // left edge, both queried live so any layout change (panel resize,
-    // user changes USS, etc.) is honored. A 2px outward fudge on both
-    // sides covers anti-alias slop.
+    // Hit region: between NameLabel's right edge and the Name cell's
+    // right edge (the Config icon strip), both queried live so any layout
+    // change (panel resize, user changes USS, etc.) is honored. A 2px
+    // outward fudge on both sides covers anti-alias slop.
     private static bool IsMouseInIconStrip(VisualElement row, Vector2 mousePos)
     {
         try
         {
+            var nameCell = NameCell(row);
             // The community badge sits outside the icon strip but
             // carries the same tooltip line, so hovering it counts too.
-            var badge = OfficialServerBadges.BadgeOn(row);
+            var badge = OfficialServerBadges.BadgeOn(nameCell);
             if (badge != null && badge.resolvedStyle.display != DisplayStyle.None
                 && badge.worldBound.Contains(mousePos))
                 return true;
 
-            var nameLabel    = row.Q<Label>("NameLabel");
-            var playersLabel = row.Q<Label>("PlayersLabel");
-            if (nameLabel == null || playersLabel == null) return false;
+            var nameLabel = nameCell?.Q<Label>("NameLabel");
+            if (nameLabel == null) return false;
             float left  = nameLabel.worldBound.xMax - 2;
-            float right = playersLabel.worldBound.xMin + 2;
+            float right = nameCell.worldBound.xMax + 2;
             if (right <= left) return false;
             return mousePos.x >= left && mousePos.x <= right
                 && mousePos.y >= row.worldBound.yMin
@@ -1079,10 +991,10 @@ internal static class ServerBrowserSort
         try
         {
             enabled = new HashSet<string>();
-            foreach (var m in ModManager.EnabledMods)
+            foreach (var m in ModManager.GetEnabledMods())
                 if (m != null && !string.IsNullOrEmpty(m.Id)) enabled.Add(m.Id);
             ready = new HashSet<string>();
-            foreach (var m in ModManager.ReadyMods)
+            foreach (var m in ModManager.GetReadyMods())
                 if (m != null && !string.IsNullOrEmpty(m.Id)) ready.Add(m.Id);
         }
         catch
@@ -1108,7 +1020,6 @@ internal static class ServerBrowserSort
             outLines.Add($"  {marker} {display}{suffix}");
         }
     }
-
     // ─────────────────────────── context menu ─────────────────────────────
     //
     // Floating popup attached to the panel root. Vanilla doesn't ship a
@@ -1189,14 +1100,11 @@ internal static class ServerBrowserSort
         AddContextMenuItem(menu, fav ? GlyphStarFilled + " Remove from favorites" : GlyphStarEmpty + " Add to favorites", () =>
         {
             ToggleFavorite(key, pd?.name ?? "");
-            // Re-run StyleServer so the ★ is added/removed immediately —
-            // UpdateStarText only retints an EXISTING star, so a freshly
-            // favorited row (which has none yet) would otherwise show no
-            // star until the next full restyle ("star doesn't show half
-            // the time"). StyleServer is the single source of truth for
-            // the badge's presence.
-            AccessTools.Method(typeof(UIServerBrowser), "StyleServer")?.Invoke(browser, new object[] { endPoint });
-            AccessTools.Method(typeof(UIServerBrowser), "SortServers")?.Invoke(browser, null);
+            // Re-style the row so the ★ is added/removed immediately — the
+            // UpdateServerRow postfix is the single source of truth for the
+            // badge's presence — then re-sort for the favorites tier.
+            UpdateRow(browser, endPoint);
+            SortServers(browser);
             CloseContextMenu();
         });
 
@@ -1207,8 +1115,8 @@ internal static class ServerBrowserSort
             // Blocking also clears the favorite (ToggleBlock does that), so
             // restyle the row to drop any stale ★ before re-filtering hides
             // (block) or re-shows (unblock) it.
-            AccessTools.Method(typeof(UIServerBrowser), "StyleServer")?.Invoke(browser, new object[] { endPoint });
-            AccessTools.Method(typeof(UIServerBrowser), "FilterServers")?.Invoke(browser, null);
+            UpdateRow(browser, endPoint);
+            FilterServers(browser);
             CloseContextMenu();
         });
 
@@ -1228,8 +1136,7 @@ internal static class ServerBrowserSort
         rootForMenu.Add(menu);
 
         // Click outside the menu closes it. Use TrickleDown so we receive
-        // the event before the row's own RegisterCallback fires (which
-        // would otherwise re-open it on a second right-click).
+        // the event before the row's own handlers fire.
         EventCallback<PointerDownEvent> outsideHandler = null;
         outsideHandler = evt =>
         {

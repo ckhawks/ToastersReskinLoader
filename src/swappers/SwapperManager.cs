@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
@@ -17,12 +18,12 @@ public static class SwapperManager
     // Intended to be called whenever we need to update the local player's stick
     public static void OnPersonalStickChanged()
     {
-        SetStickReskinForPlayer(PlayerManager.Instance.GetLocalPlayer());
+        SetStickReskinForPlayer(PlayerRegistry.LocalPlayer);
     }
 
     public static void OnBlueTeamStickChanged()
     {
-        List<Player> bluePlayers = PlayerManager.Instance.GetSpawnedPlayersByTeam(PlayerTeam.Blue);
+        List<Player> bluePlayers = GetSpawnedPlayersByTeam(PlayerTeam.Blue);
         foreach (Player bluePlayer in bluePlayers)
         {
             if (!bluePlayer.IsLocalPlayer)
@@ -32,13 +33,20 @@ public static class SwapperManager
 
     public static void OnRedTeamStickChanged()
     {
-        List<Player> redPlayers = PlayerManager.Instance.GetSpawnedPlayersByTeam(PlayerTeam.Red);
+        List<Player> redPlayers = GetSpawnedPlayersByTeam(PlayerTeam.Red);
         foreach (Player redPlayer in redPlayers)
         {
             if (!redPlayer.IsLocalPlayer)
                 SetStickReskinForPlayer(redPlayer);
         }
     }
+
+    // PlayerManager.GetSpawnedPlayersByTeam is gone in B1494; same filter over the registry.
+    private static List<Player> GetSpawnedPlayersByTeam(PlayerTeam team)
+    {
+        return PlayerRegistry.GetPlayersByTeam(team).Where(p => p.IsCharacterSpawned).ToList();
+    }
+
     public static void OnBlueHelmetsChanged()
     {
         GoalieHelmetSwapper.OnBlueHelmetsChanged();
@@ -59,8 +67,8 @@ public static class SwapperManager
         Plugin.LogDebug($"player.Role {player.Role.ToString()}");
 
         // Replay players have their OwnerClientId offset by 1337 from the original player
-        bool isReplayLocalPlayer = player.IsReplay.Value &&
-                                   PlayerManager.Instance.GetLocalPlayer()?.OwnerClientId == player.OwnerClientId - 1337UL;
+        bool isReplayLocalPlayer = player.IsReplay &&
+                                   PlayerRegistry.LocalPlayer?.OwnerClientId == player.OwnerClientId - 1337UL;
 
         switch (player.Team)
         {
@@ -106,13 +114,13 @@ public static class SwapperManager
         public static void Postfix(PlayerBody __instance)
         {
             // Must not throw. On a join this postfix runs via
-            // PlayerBody.OnNetworkPostSpawn -> HandlePlayerReference ->
+            // PlayerBody.OnNetworkPostSpawn -> AttachToPlayer ->
             // ApplyCustomizations, i.e. inside Netcode's client-synchronization
             // spawn loop, which does not guard against exceptions. An escape there
             // stops the client sending SynchronizeComplete, so the server times it
             // out and the player sees "server unreachable" — a cosmetic swapper
             // failure presenting as a network failure. (Patches reached through the
-            // game's EventManager are already safe: TriggerEvent wraps every
+            // game's EventManager are already safe: Trigger wraps every
             // listener in try/catch. This path is not one of those.)
             try
             {
@@ -133,17 +141,15 @@ public static class SwapperManager
         }
     }
 
-    // Clear cached appearance when a player leaves so we re-fetch if they rejoin
-    [HarmonyPatch(typeof(PlayerManager), nameof(PlayerManager.RemovePlayer))]
-    public static class PlayerManagerRemovePlayerPatch
+    // Clear cached appearance when a player leaves so we re-fetch if they rejoin.
+    // B1494 removed PlayerManager.RemovePlayer; Player.OnNetworkDespawn now removes
+    // itself from PlayerRegistry and raises PlayerDespawned.
+    private static void OnPlayerDespawned(PlayerDespawned message)
     {
-        [HarmonyPostfix]
-        public static void Postfix(Player player)
-        {
-            if (player == null || player.IsLocalPlayer) return;
-            string steamId = player.SteamId.Value.ToString();
-            AppearanceAPI.OnPlayerLeft(steamId);
-        }
+        Player player = message.Player;
+        if (player == null || player.IsLocalPlayer) return;
+        string steamId = player.SteamId;
+        AppearanceAPI.OnPlayerLeft(steamId);
     }
 
     // Track player input for XP heartbeats (time is tracked by AppearanceAPI coroutine).
@@ -177,7 +183,7 @@ public static class SwapperManager
         [HarmonyPostfix]
         public static void Postfix(Stick __instance)
         {
-            // Guarded: Stick.ApplyCustomizations is reached from HandlePlayerReference
+            // Guarded: Stick.ApplyCustomizations is reached from AttachToPlayer
             // during Netcode spawn, which is not exception-guarded. See the note on
             // PlayerBodyApplyCustomizations above.
             try
@@ -191,8 +197,8 @@ public static class SwapperManager
                 if (player == null) return;
 
                 // Apply stick tape for local player and their replay counterpart
-                bool isReplayLocal = player.IsReplay.Value &&
-                    PlayerManager.Instance.GetLocalPlayer()?.OwnerClientId == player.OwnerClientId - 1337UL;
+                bool isReplayLocal = player.IsReplay &&
+                    PlayerRegistry.LocalPlayer?.OwnerClientId == player.OwnerClientId - 1337UL;
                 if (player.IsLocalPlayer || isReplayLocal)
                     StickTapeSwapper.SetStickTapeForPlayer(player.Stick);
 
@@ -211,6 +217,8 @@ public static class SwapperManager
     public static void Setup()
     {
         global::UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+        EventManager.Subscribe<PlayerDespawned>(OnPlayerDespawned);
+        PuckFXSwapper.Initialize();
         FullArenaSwapper.Initialize();
         HatSwapper.Initialize();
         GenderSwapper.Initialize();
@@ -220,6 +228,8 @@ public static class SwapperManager
     public static void Destroy()
     {
         global::UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+        EventManager.Unsubscribe<PlayerDespawned>(OnPlayerDespawned);
+        PuckFXSwapper.Cleanup();
         HatSwapper.Cleanup();
         GenderSwapper.Cleanup();
         TeamIndicatorSwapper.Cleanup();
@@ -270,7 +280,7 @@ public static class SwapperManager
         }
 
         // Rebuild or destroy party lineup based on scene
-        PartyLineup.OnSceneChanged(scene.name, MonoBehaviourSingleton<UIManager>.Instance);
+        PartyLineup.OnSceneChanged(scene.name, core.GameSingleton<UIManager>.Instance);
 
         // The apply pass now runs across frames, so the locker-room appearance
         // re-apply is chained onto its completion rather than started alongside it.
@@ -297,7 +307,7 @@ public static class SwapperManager
 
     private static void OnJerseyChanged(PlayerTeam team)
     {
-        List<Player> players = PlayerManager.Instance.GetPlayersByTeam(team);
+        List<Player> players = PlayerRegistry.GetPlayersByTeam(team);
         foreach (Player player in players)
         {
             try
@@ -306,7 +316,7 @@ public static class SwapperManager
             }
             catch (Exception e)
             {
-                Plugin.LogError($"Error when setting jersey for {player.Username.Value}: {e.Message}");
+                Plugin.LogError($"Error when setting jersey for {player.Username}: {e.Message}");
             }
         }
     }
@@ -333,6 +343,7 @@ public static class SwapperManager
         ("Hangar",            ArenaSwapper.UpdateHangarState),
         ("Scoreboard",        ArenaSwapper.UpdateScoreboardState),
         ("Glass",             ArenaSwapper.UpdateGlassState),
+        ("Banners",           ArenaSwapper.UpdateBannersState),
         ("Boards",            ArenaSwapper.UpdateBoards),
         ("GlassAndPillars",   ArenaSwapper.UpdateGlassAndPillars),
         ("Spectators",        ArenaSwapper.UpdateSpectators),
@@ -455,14 +466,20 @@ public static class SwapperManager
 
     public static void SetupMatchmakingListeners()
     {
-        // No setup needed — the postfix reads stats directly from BackendManager
+        // No setup needed — the postfix reads stats directly from GlobalStateManager
     }
 
-    [HarmonyPatch(typeof(UIMatchmaking), nameof(UIMatchmaking.SetMatchingPhaseText))]
+    // B1494 removed UIMatchmaking.SetMatchingPhaseText; the view is declarative and
+    // paints statusLabel from MatchmakingStatus.GetCurrent() in Render(), which runs
+    // whenever MatchmakingStateChanged marks it dirty (every queue-timer second).
+    [HarmonyPatch(typeof(UIMatchmaking), "Render")]
     public static class UIMatchmakingPhasePatch
     {
-        private static readonly System.Reflection.FieldInfo MatchingPhaseLabelField =
-            typeof(UIMatchmaking).GetField("matchingPhaseLabel",
+        // Text MatchmakingStatus shows while searching with no special queue status.
+        private const string SearchingText = "SEARCHING FOR PLAYERS...";
+
+        private static readonly System.Reflection.FieldInfo StatusLabelField =
+            typeof(UIMatchmaking).GetField("statusLabel",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
         // B1231 renamed PoolStatistics.groupPlayers to groupPlayerCount. Read it
@@ -470,13 +487,9 @@ public static class SwapperManager
         // direct reference to a member the running build no longer has makes the
         // runtime fail to JIT this whole postfix: the MissingMethodException is
         // raised on first call, before any statement runs, so the try/catch below
-        // cannot contain it. Harmony's wrapper then propagates it out into
-        // UIMatchmakingController.UpdateMatching — which calls
-        // SetMatchingPhaseText *ahead of* the calls that show and hide the
-        // panel's buttons in every one of its branches. A stale name here
-        // therefore aborts vanilla's repaint half-way and strands whatever the
-        // previous paint left on screen, most visibly B1231's START MATCHMAKING
-        // button, which then sits over the game for the rest of the session.
+        // cannot contain it. Harmony's wrapper then propagates it out of the
+        // game's repaint call, which in B1235 stranded whatever the previous
+        // paint left on screen (most visibly the START MATCHMAKING button).
         private static readonly System.Reflection.PropertyInfo GroupPlayerCountProp =
             ResolveGroupPlayerCount();
 
@@ -491,14 +504,18 @@ public static class SwapperManager
         }
 
         [HarmonyPostfix]
-        public static void Postfix(UIMatchmaking __instance, string text)
+        public static void Postfix(UIMatchmaking __instance)
         {
-            if (text != "LOOKING FOR A MATCH...") return;
             if (GroupPlayerCountProp == null) return;
 
             try
             {
-                var stats = BackendManager.PlayerState.PlayerStatistics;
+                if (GlobalStateManager.MatchmakingState.Phase != MatchmakingPhase.Searching) return;
+
+                var label = StatusLabelField?.GetValue(__instance) as Label;
+                if (label == null || label.text != SearchingText) return;
+
+                var stats = GlobalStateManager.PlayerState.PlayerStatistics;
                 if (stats?.matchmakingManager?.pools == null) return;
 
                 int total = 0;
@@ -510,9 +527,7 @@ public static class SwapperManager
 
                 if (total <= 0) return;
 
-                var label = MatchingPhaseLabelField?.GetValue(__instance) as Label;
-                if (label != null)
-                    label.text = $"LOOKING FOR A MATCH...  ({total} in queue)";
+                label.text = $"{SearchingText}  ({total} in queue)";
             }
             catch (System.Exception e)
             {

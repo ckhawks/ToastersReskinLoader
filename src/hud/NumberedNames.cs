@@ -34,8 +34,21 @@
 //
 // Idempotency: a regex check on Username and a startswith check on
 // restLabel.text skip re-injection.
+//
+// b1494: vanilla UIChat.GetChatMessagePrefix now renders player messages as
+// "#NN Name" itself (PlayerUtils.GetDisplayName, using ChatMessage.Number),
+// and system content resolves `<player=STEAMID:NUMBER>NAME</player>` tags the
+// same way. So flavor (1) no longer mutates Username (that would print the
+// number twice); the player is only remembered for the row fix-up. Flavors
+// (2) and (3) are kept. UIChat.AddChatMessage is gone: rows are created and
+// repainted by the private UIChat.UpdateChatMessageRow(ChatMessage,
+// UIChatMessage), which runs on every chat Render, so the late postfix moved
+// there and looks the player up per ChatMessage instead of a one-shot slot.
+// Players with a hidden identity (HideMyIdentity/HideOthersIdentity) are
+// skipped so their real number is never shown.
 
 using System;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using Unity.Collections;
@@ -58,16 +71,21 @@ internal static class NumberedNames
     private static readonly Regex _noparseUsername =
         new Regex(@"<noparse>(?<u>.*?)</noparse>", RegexOptions.Compiled);
 
-    // FixedString32Bytes holds 29 UTF-8 bytes; FixedString512Bytes 510.
-    private const int FixedString32MaxChars = 29;
+    // FixedString512Bytes holds 510 UTF-8 bytes.
     private const int FixedString512MaxChars = 510;
 
-    // Set by the ChatManager.AddChatMessage Prefix and consumed by the
-    // late UIChat.AddChatMessage Postfix. Lives only across the brief
-    // window between those two methods on the main thread, so a static
-    // slot is safe.
-    [ThreadStatic]
-    private static Player _pendingPlayer;
+    // Set by the ChatManager.AddChatMessage Prefix and read by the late
+    // UIChat.UpdateChatMessageRow Postfix, which runs again on every chat
+    // repaint. Keyed by the ChatMessage instance (UIChat keys its rows by
+    // reference too); entries go away with the message.
+    private static readonly ConditionalWeakTable<ChatMessage, Player> _messagePlayers =
+        new ConditionalWeakTable<ChatMessage, Player>();
+
+    private static void Remember(ChatMessage chatMessage, Player player)
+    {
+        _messagePlayers.Remove(chatMessage);
+        _messagePlayers.Add(chatMessage, player);
+    }
 
     // -- Upstream prefix: mutates Username / Content ------------------
 
@@ -77,7 +95,6 @@ internal static class NumberedNames
     {
         private static void Prefix(ChatMessage chatMessage)
         {
-            _pendingPlayer = null;
             if (!(Settings.Current?.enableNumberedNames ?? false)) return;
             try
             {
@@ -95,32 +112,28 @@ internal static class NumberedNames
     // -- Late postfix: fixes up the rendered row when LiveGradient
     //    swapped our prefix out --------------------------------------
 
-    [HarmonyPatch(typeof(UIChat), "AddChatMessage")]
+    [HarmonyPatch(typeof(UIChat), "UpdateChatMessageRow")]
     [HarmonyPriority(Priority.Last - 100)]
-    internal static class UIChat_AddChatMessage_Postfix
+    internal static class UIChat_UpdateChatMessageRow_Postfix
     {
-        private static void Postfix(UIChat __instance)
+        private static void Postfix(ChatMessage chatMessage, UIChatMessage uiChatMessage)
         {
-            var player = _pendingPlayer;
-            _pendingPlayer = null;
+            if (!(Settings.Current?.enableNumberedNames ?? false)) return;
+            if (chatMessage == null || uiChatMessage == null) return;
+            if (!_messagePlayers.TryGetValue(chatMessage, out var player)) return;
             if (player == null) return;
-            if (__instance == null) return;
+            if (PlayerUtils.IsIdentityHidden(player.SteamId)) return;
 
             try
             {
-                var messagesRoot = AccessTools.Field(typeof(UIChat), "messages")?.GetValue(__instance) as VisualElement;
-                if (messagesRoot == null)
-                {
-                    var sv = AccessTools.Field(typeof(UIChat), "scrollView")?.GetValue(__instance) as ScrollView;
-                    messagesRoot = sv?.contentContainer;
-                }
-                if (messagesRoot == null || messagesRoot.childCount == 0) return;
-
-                var lastRow = messagesRoot[messagesRoot.childCount - 1];
+                var lastRow = uiChatMessage.VisualElement;
                 if (lastRow == null) return;
 
-                string injection = $"#{player.Number.Value} ";
-                string canonicalName = player.Username.Value.ToString();
+                // Player messages: use the number vanilla rendered (sent with
+                // the message), so a later number change can't double up.
+                int number = chatMessage.IsSystem ? player.Number : chatMessage.Number;
+                string injection = $"#{number} ";
+                string canonicalName = player.Username;
 
                 // Case A: LiveGradient replaced the original Label with
                 // a flex-row container [tagLabel, restLabel] — our
@@ -179,13 +192,9 @@ internal static class NumberedNames
         Player player = ResolvePlayer(chatMessage, current);
         if (player == null) return;
 
-        _pendingPlayer = player;
-
-        string injected = $"#{player.Number.Value} {current}";
-        if (injected.Length > FixedString32MaxChars)
-            injected = injected.Substring(0, FixedString32MaxChars);
-
-        chatMessage.Username = new FixedString32Bytes(injected);
+        // Vanilla b1494 already prefixes "#NN " to the rendered name, so
+        // Username is left alone; only the row fix-up needs the player.
+        Remember(chatMessage, player);
     }
 
     // System-message path: PHL / CompTweaks / TagMod servers bake the
@@ -202,6 +211,8 @@ internal static class NumberedNames
     {
         string content = chatMessage.Content.ToString();
         if (string.IsNullOrEmpty(content)) return;
+        // Vanilla resolves <player=...> tags to "#NN Name" itself.
+        if (content.IndexOf("<player=", StringComparison.Ordinal) >= 0) return;
 
         // Must look like a chat line. Eliminates join/leave/MOTD/etc.
         int colonIdx = content.IndexOf(": ", StringComparison.Ordinal);
@@ -216,16 +227,15 @@ internal static class NumberedNames
             if (string.IsNullOrEmpty(decoratedName)) return;
             if (_alreadyPrefixed.IsMatch(decoratedName)) return;
 
-            var pmA = MonoBehaviourSingleton<PlayerManager>.Instance;
-            if (pmA == null) return;
-            Player playerA = FindPlayerByUsernameMatch(pmA, decoratedName);
+            Player playerA = FindPlayerByUsernameMatch(decoratedName);
             if (playerA == null) return;
-            string pnameA = playerA.Username.Value.ToString();
+            if (PlayerUtils.IsIdentityHidden(playerA.SteamId)) return;
+            string pnameA = playerA.Username;
             if (string.IsNullOrEmpty(pnameA)) return;
             int idxA = decoratedName.IndexOf(pnameA, StringComparison.Ordinal);
             if (idxA < 0) return;
 
-            string insertionA = $"#{playerA.Number.Value} ";
+            string insertionA = $"#{playerA.Number} ";
             string newDecorated = decoratedName.Insert(idxA, insertionA);
             string newContentA = content.Substring(0, noparseMatch.Index)
                 + "<noparse>" + newDecorated + "</noparse>"
@@ -233,7 +243,7 @@ internal static class NumberedNames
             if (newContentA.Length > FixedString512MaxChars)
                 newContentA = newContentA.Substring(0, FixedString512MaxChars);
             chatMessage.Content = new FixedString512Bytes(newContentA);
-            _pendingPlayer = playerA;
+            Remember(chatMessage, playerA);
             return;
         }
 
@@ -242,11 +252,10 @@ internal static class NumberedNames
         // player's canonical username in the content *before* the
         // first ': ' and splice "#NN " in front of it.
         string prefixPart = content.Substring(0, colonIdx);
-        var pm = MonoBehaviourSingleton<PlayerManager>.Instance;
-        if (pm == null) return;
-        Player player = FindPlayerByUsernameMatch(pm, prefixPart);
+        Player player = FindPlayerByUsernameMatch(prefixPart);
         if (player == null) return;
-        string pname = player.Username.Value.ToString();
+        if (PlayerUtils.IsIdentityHidden(player.SteamId)) return;
+        string pname = player.Username;
         if (string.IsNullOrEmpty(pname)) return;
 
         int nameIdx = prefixPart.IndexOf(pname, StringComparison.Ordinal);
@@ -260,37 +269,34 @@ internal static class NumberedNames
             if (_alreadyPrefixed.IsMatch(look0 + pname)) return;
         }
 
-        string insertion = $"#{player.Number.Value} ";
+        string insertion = $"#{player.Number} ";
         string newContent = content.Substring(0, nameIdx) + insertion + content.Substring(nameIdx);
         if (newContent.Length > FixedString512MaxChars)
             newContent = newContent.Substring(0, FixedString512MaxChars);
         chatMessage.Content = new FixedString512Bytes(newContent);
-        _pendingPlayer = player;
+        Remember(chatMessage, player);
     }
 
     private static Player ResolvePlayer(ChatMessage chatMessage, string usernameHint)
     {
-        var pm = MonoBehaviourSingleton<PlayerManager>.Instance;
-        if (pm == null) return null;
-
         if (chatMessage.SteamID.HasValue)
         {
-            var byId = pm.GetPlayerBySteamId(chatMessage.SteamID.Value);
+            var byId = PlayerRegistry.GetPlayerBySteamId(chatMessage.SteamID.Value.ToString());
             if (byId != null) return byId;
         }
-        return FindPlayerByUsernameMatch(pm, usernameHint);
+        return FindPlayerByUsernameMatch(usernameHint);
     }
 
-    private static Player FindPlayerByUsernameMatch(PlayerManager pm, string haystack)
+    private static Player FindPlayerByUsernameMatch(string haystack)
     {
-        var all = pm.GetPlayers();
+        var all = PlayerRegistry.GetPlayers();
         if (all == null) return null;
         Player best = null;
         int bestLen = 0;
         foreach (var p in all)
         {
             if (p == null) continue;
-            string pname = p.Username.Value.ToString();
+            string pname = p.Username;
             if (string.IsNullOrEmpty(pname)) continue;
             // Prefer the longest matching username so "Amikiir" wins
             // over a short username that happens to be a substring.

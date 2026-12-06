@@ -1,9 +1,10 @@
 // GoalFlashSuppression — optionally skip the full-screen team-colored flash the
 // game shows when a goal is scored.
 //
-// Vanilla `UIOverlayManagerController.Event_Everyone_OnGoalScored` fires on the
-// goal event and calls `uiOverlay.FlashScreen(...)`, tinting the whole screen
-// with the scoring team's color for ~0.8s. Some players find it jarring.
+// Vanilla `UIOverlays.OnGoalScored` (b1235: `UIOverlayManagerController.
+// Event_Everyone_OnGoalScored`) fires on the goal event and calls
+// `FlashScreen(...)`, tinting the whole screen with the scoring team's color
+// for ~0.8s. Some players find it jarring.
 //
 // The goal SLOW-MOTION is a completely separate, server-side effect
 // (StandardGameMode.Server_StartGoalSlowMotion → GameManager.Server_StartSlowMotion)
@@ -13,21 +14,17 @@
 // user has opted in, so no flash element is ever created or tweened. Gated on
 // the `disableGoalScoredFlash` toggle; default off leaves vanilla untouched.
 
-using System.Reflection;
 using HarmonyLib;
 
 using ToasterReskinLoader.core;
 
 namespace ToasterReskinLoader.hud;
 
-// UIOverlayManagerController is internal to the game assembly, so it can't be
-// named with typeof — resolve it (and its private handler) by name instead.
-[HarmonyPatch]
+// UIOverlays.OnGoalScored is private and only calls FlashScreen, so skipping it
+// skips nothing else.
+[HarmonyPatch(typeof(UIOverlays), "OnGoalScored")]
 internal static class GoalFlashSuppression_Prefix
 {
-    private static MethodBase TargetMethod()
-        => AccessTools.Method(AccessTools.TypeByName("UIOverlayManagerController"), "Event_Everyone_OnGoalScored");
-
     // Return false to skip the vanilla handler (no FlashScreen call) when the
     // user has chosen to disable the goal flash. Returning true runs vanilla.
     private static bool Prefix()

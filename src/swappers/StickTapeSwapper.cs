@@ -328,7 +328,7 @@ public static class StickTapeSwapper
             PlayerTeam team = stick.Player.Team;
             if (team is not (PlayerTeam.Blue or PlayerTeam.Red))
             {
-                Plugin.LogDebug($"Player {stick.Player.Username.Value} is not on red or blue team, skipping tape customization.");
+                Plugin.LogDebug($"Player {stick.Player.Username} is not on red or blue team, skipping tape customization.");
                 return;
             }
 
@@ -341,7 +341,7 @@ public static class StickTapeSwapper
 
             ApplyTapePair(bladeTapeRenderer, shaftTapeRenderer, stick.Player.OwnerClientId, team, role);
 
-            Plugin.LogDebug($"Applied tape customization for {stick.Player.Username.Value}");
+            Plugin.LogDebug($"Applied tape customization for {stick.Player.Username}");
         }
         catch (Exception ex)
         {
@@ -376,7 +376,7 @@ public static class StickTapeSwapper
     {
         try
         {
-            Player localPlayer = PlayerManager.Instance.GetLocalPlayer();
+            Player localPlayer = PlayerRegistry.LocalPlayer;
             if (localPlayer?.Stick != null && localPlayer.PlayerBody?.PlayerMesh != null)
                 return localPlayer.Stick;
         }

@@ -478,14 +478,14 @@ public static class PlayersSection
         PlayerRole role = SettingsManager.Role;
         try
         {
-            var local = PlayerManager.Instance?.GetLocalPlayer();
+            var local = PlayerRegistry.LocalPlayer;
             if (local != null && (local.Team == PlayerTeam.Blue || local.Team == PlayerTeam.Red))
             {
                 team = local.Team;
                 role = local.Role;
             }
         }
-        catch { /* PlayerManager may not be ready */ }
+        catch { /* PlayerRegistry may not be ready */ }
 
         if (team == PlayerTeam.Blue) _team = PresetTeam.Blue;
         else if (team == PlayerTeam.Red) _team = PresetTeam.Red;
@@ -516,8 +516,5 @@ public static class PlayersSection
     }
 
     private static void Toast(string title, string message)
-    {
-        try { MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(title, message, 4f); }
-        catch { /* UIManager may not be ready */ }
-    }
+        => UITools.ShowToast(title, message, ToastTone.Info, 4f);
 }

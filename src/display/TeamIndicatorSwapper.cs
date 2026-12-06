@@ -59,7 +59,8 @@ public static class TeamIndicatorSwapper
             if (hud == null) return;
             var bar = _teamColorBarField?.GetValue(hud) as VisualElement;
             if (bar == null) return;
-            var localTeam = PlayerManager.Instance?.GetLocalPlayer()?.GameState.Value.Team ?? PlayerTeam.None;
+            var local = PlayerRegistry.LocalPlayer;
+            var localTeam = local != null ? local.Team : PlayerTeam.None;
             Apply(bar, localTeam);
         }
         catch (Exception e) { Plugin.LogDebug($"TeamIndicator: Refresh error: {e.Message}"); }
@@ -82,8 +83,9 @@ public static class TeamIndicatorSwapper
 
     // Native re-colors the bar via UIUtils.SetTeamClass on every RefreshTeamColorBar
     // (team change, ShowTeamColorBar toggle, HUD visibility). Re-apply our custom tint
-    // right after so it survives those refreshes.
-    [HarmonyPatch(typeof(UIHUD), nameof(UIHUD.SetTeam))]
+    // right after so it survives those refreshes. b1494: SetTeam is private and runs
+    // from UIHUD.Render via RefreshTeamColorBar.
+    [HarmonyPatch(typeof(UIHUD), "SetTeam")]
     public static class SetTeam_ApplyCustomColor
     {
         [HarmonyPostfix]

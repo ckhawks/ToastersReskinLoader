@@ -216,11 +216,14 @@ internal sealed class FreeCamera : MonoBehaviour
     {
         try
         {
-            var ui = MonoBehaviourSingleton<UIManager>.Instance;
+            // b1494: views are components on the UIManager object, not fields.
+            var ui = GameSingleton<UIManager>.Instance;
             if (ui != null)
             {
-                if (ui.PauseMenu != null && ui.PauseMenu.IsVisible) return true;
-                if (ui.Chat != null && ui.Chat.IsFocused) return true;
+                var pauseMenu = ui.GetComponent<UIPauseMenu>();
+                if (pauseMenu != null && pauseMenu.IsVisible) return true;
+                var chat = ui.GetComponent<UIChat>();
+                if (chat != null && chat.IsFocused) return true;
             }
         }
         catch { }

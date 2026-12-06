@@ -259,7 +259,8 @@ internal sealed class PositionSelectFreeLook : MonoBehaviour
     {
         try
         {
-            var ps = MonoBehaviourSingleton<UIManager>.Instance?.PositionSelect;
+            var ui = GameSingleton<UIManager>.Instance;
+            var ps = ui != null ? ui.GetComponent<UIPositionSelect>() : null;
             if (ps == null || ps.View == null) return;
             ps.View.style.display = hidden
                 ? DisplayStyle.None
@@ -270,8 +271,7 @@ internal sealed class PositionSelectFreeLook : MonoBehaviour
 
     private static bool InPositionSelect()
     {
-        var pm = PlayerManager.Instance;
-        var local = pm != null ? pm.GetLocalPlayer() : null;
+        var local = PlayerRegistry.LocalPlayer;
         return local != null && local.Phase == PlayerPhase.PositionSelect;
     }
 
@@ -281,11 +281,14 @@ internal sealed class PositionSelectFreeLook : MonoBehaviour
     {
         try
         {
-            var ui = MonoBehaviourSingleton<UIManager>.Instance;
+            // b1494: views are components on the UIManager object, not fields.
+            var ui = GameSingleton<UIManager>.Instance;
             if (ui != null)
             {
-                if (ui.PauseMenu != null && ui.PauseMenu.IsVisible) return true;
-                if (ui.Chat != null && ui.Chat.IsFocused) return true;
+                var pauseMenu = ui.GetComponent<UIPauseMenu>();
+                if (pauseMenu != null && pauseMenu.IsVisible) return true;
+                var chat = ui.GetComponent<UIChat>();
+                if (chat != null && chat.IsFocused) return true;
             }
         }
         catch { }

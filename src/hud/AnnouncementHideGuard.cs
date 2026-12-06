@@ -11,9 +11,14 @@
 // state change into a non-score phase. Subscribes to the events directly rather
 // than patching a controller handler so it works regardless of which game build
 // the mod loads against.
+//
+// b1494: UIAnnouncements does the same itself (OnGameStateChanged/OnClientStopped
+// call its private HideScore), so this is a belt-and-braces duplicate. HideScore
+// is private now; it is invoked by reflection on the view component.
 
 using System;
-using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
 
 using ToasterReskinLoader.core;
 
@@ -23,17 +28,14 @@ public static class AnnouncementHideGuard
 {
     private static bool _subscribed;
 
-    // Cached so AddEventListener and RemoveEventListener see the same delegate
-    // instance — EventManager keys its storage by delegate identity.
-    private static readonly Action<Dictionary<string, object>> _onClientStopped = OnClientStopped;
-    private static readonly Action<Dictionary<string, object>> _onGameStateChanged = OnGameStateChanged;
+    private static readonly MethodInfo _hideScore = AccessTools.Method(typeof(UIAnnouncements), "HideScore");
 
     public static void Enable()
     {
         if (_subscribed) return;
         _subscribed = true;
-        EventManager.AddEventListener("Event_OnClientStopped", _onClientStopped);
-        EventManager.AddEventListener("Event_Everyone_OnGameStateChanged", _onGameStateChanged);
+        EventManager.Subscribe<ClientStopped>(OnClientStopped);
+        EventManager.Subscribe<GameStateChanged>(OnGameStateChanged);
         Plugin.Log("[AnnouncementHideGuard] Enabled");
     }
 
@@ -41,22 +43,20 @@ public static class AnnouncementHideGuard
     {
         if (!_subscribed) return;
         _subscribed = false;
-        EventManager.RemoveEventListener("Event_OnClientStopped", _onClientStopped);
-        EventManager.RemoveEventListener("Event_Everyone_OnGameStateChanged", _onGameStateChanged);
+        EventManager.Unsubscribe<ClientStopped>(OnClientStopped);
+        EventManager.Unsubscribe<GameStateChanged>(OnGameStateChanged);
         Plugin.Log("[AnnouncementHideGuard] Disabled");
     }
 
-    private static void OnClientStopped(Dictionary<string, object> _)
+    private static void OnClientStopped(ClientStopped _)
     {
         HideScore();
     }
 
-    private static void OnGameStateChanged(Dictionary<string, object> message)
+    private static void OnGameStateChanged(GameStateChanged message)
     {
-        if (message == null) return;
-        if (!(message.TryGetValue("newGameState", out var nObj) && nObj is GameState newState)) return;
-
-        bool isScorePhase = newState.Phase == GamePhase.BlueScore || newState.Phase == GamePhase.RedScore;
+        GamePhase phase = message.NewGameState.Phase;
+        bool isScorePhase = phase == GamePhase.BlueScore || phase == GamePhase.RedScore;
         if (!isScorePhase)
             HideScore();
     }
@@ -65,7 +65,11 @@ public static class AnnouncementHideGuard
     {
         try
         {
-            UIManager.Instance?.Announcements?.HideScore();
+            if (_hideScore == null) return;
+            var ui = GameSingleton<UIManager>.Instance;
+            var announcements = ui != null ? ui.GetComponent<UIAnnouncements>() : null;
+            if (announcements == null || !announcements.IsInitialized) return;
+            _hideScore.Invoke(announcements, null);
         }
         catch (Exception e)
         {

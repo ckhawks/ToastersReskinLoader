@@ -1,12 +1,13 @@
 // Persist server browser filter state across sessions.
 //
-// The base game's UIServerBrowser.Awake hard-codes filter defaults
-// (search="", maxPing=100, showFull=true, ...) on every load — there is no
-// vanilla persistence. This patch hooks UIServerBrowser.Show to
+// The base game's UIServerBrowser.Initialize hard-codes filter defaults
+// (search="", maxPing=100, showFull=true, ...) on every UI load — there is
+// no vanilla persistence. This patch hooks UIServerBrowser.HandleShown to
 //   1. write the user's saved values back onto the controls (which fires the
 //      base-game ChangeEvent handlers, so the filter actually applies), and
-//   2. register save callbacks once per browser instance so subsequent edits
-//      flow back into the QoL profile.
+//   2. register save callbacks once per set of controls (Initialize builds
+//      new ones after every UI reload) so subsequent edits flow back into
+//      the QoL profile.
 //
 // Independent of the inline-filters feature: the user's preferences are
 // remembered whether they're using our compact strip or the vanilla popup.
@@ -22,11 +23,13 @@ namespace ToasterReskinLoader.serverbrowser;
 
 internal static class BrowserFilterPersistence
 {
-    // Tracks the browser instance whose controls have already had save
-    // callbacks attached, so we don't stack duplicates on each Show().
-    private static UIServerBrowser _hookedFor;
+    // Tracks the search field whose control set has already had save
+    // callbacks attached, so we don't stack duplicates on each show. The
+    // browser instance survives a UI reload but its controls do not, so the
+    // guard keys on a control.
+    private static TextField _hookedFor;
 
-    [HarmonyPatch(typeof(UIServerBrowser), "Show")]
+    [HarmonyPatch(typeof(UIServerBrowser), "HandleShown")]
     private static class ServerBrowser_Show_PersistFilters
     {
         private static void Postfix(UIServerBrowser __instance) => ApplyAndHook(__instance);
@@ -62,11 +65,11 @@ internal static class BrowserFilterPersistence
             if (showModded  != null) showModded.value  = cfg.browserShowModded;
             if (showUnreach != null) showUnreach.value = cfg.browserShowUnreachable;
 
-            // Hook save callbacks once per browser instance. Show() can
-            // fire repeatedly; without this guard each open would stack
-            // another callback on every control.
-            if (_hookedFor == browser) return;
-            _hookedFor = browser;
+            // Hook save callbacks once per control set. HandleShown fires on
+            // every open; without this guard each open would stack another
+            // callback on every control.
+            if (search == null || _hookedFor == search) return;
+            _hookedFor = search;
 
             if (search != null)
                 search.RegisterCallback<ChangeEvent<string>>(ev => Save(c => c.browserSearch = ev.newValue ?? ""));

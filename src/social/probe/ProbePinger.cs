@@ -7,22 +7,17 @@ using ToasterReskinLoader.core;
 
 namespace ToasterReskinLoader.social.probe;
 
-/// Mirrors BackendManagerController.PingProbe — TCP connect to probe.host:probe.port,
-/// send "ping", measure RTT to first response. Background sweeps return per-probe results
-/// via OnResult on whatever thread the TCP callback fires from; the UI marshals to main thread.
+/// Runs a probe RTT sweep through the game's own probe measurement
+/// (global::ProbePinger.MeasureAsync, b1494): TCP connect to probe.host:probe.port,
+/// send "ping", keep the best round trip, 32 probes in flight, 5s overall
+/// deadline. Measuring with the game's code keeps our numbers identical to what
+/// matchmaking reports to the backend. Per-probe results arrive via OnResult on
+/// a background thread; the UI marshals to the main thread.
 ///
 /// Successor to BeaconPinger (Edgegap Beacons -> Probes migration).
 public static class ProbePinger
 {
-    public const int ConnectTimeoutMs = 1000;
-    public const int ResponseTimeoutMs = 1000;
     public const int RefreshCooldownMs = 5000;
-    // Bounded-parallel sweep — replaces the old "stagger N ms between each
-    // ping" loop, which serialized the whole sweep behind 1s timeouts on
-    // dead regions. 8 in flight is enough to finish a 20-probe sweep in
-    // ~2s worst case without bursting connect-floods past what a home
-    // router NAT can absorb.
-    public const int SweepConcurrency = 8;
 
     public class PingResult
     {
@@ -57,73 +52,37 @@ public static class ProbePinger
         }
         _lastSweepUtc = DateTime.UtcNow;
 
-        Task.Run(() => SweepCore(probes));
+        Task.Run(() => SweepCoreAsync(probes));
         return true;
     }
 
-    private static void SweepCore(IReadOnlyList<Probe> probes)
+    private static async Task SweepCoreAsync(IReadOnlyList<Probe> probes)
     {
-        var sem = new SemaphoreSlim(SweepConcurrency, SweepConcurrency);
         try
         {
-            var tasks = new List<Task>(probes.Count);
+            var valid = new List<Probe>(probes.Count);
             foreach (var p in probes)
+                if (p != null) valid.Add(p);
+
+            // MeasureAsync reports each probe once, with its best round trip or
+            // null when it never answered before the deadline. Probes still
+            // unanswered at the deadline are not reported at all, so the panel
+            // keeps showing them as in flight until OnSweepComplete.
+            await global::ProbePinger.MeasureAsync(valid, (probe, rtt) =>
             {
-                if (p == null) continue;
-                sem.Wait();
-                var probe = p;
-                tasks.Add(Task.Run(() =>
-                {
-                    try
-                    {
-                        int? rtt = PingOne(probe);
-                        try { OnResult?.Invoke(new PingResult { ProbeId = probe.id, RttMs = rtt }); }
-                        catch (Exception e) { Plugin.LogError($"OnResult handler threw: {e.Message}"); }
-                    }
-                    finally { sem.Release(); }
-                }));
-            }
-            Task.WhenAll(tasks).Wait();
+                try { OnResult?.Invoke(new PingResult { ProbeId = probe.id, RttMs = rtt }); }
+                catch (Exception e) { Plugin.LogError($"OnResult handler threw: {e.Message}"); }
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            Plugin.LogDebug($"Probe sweep failed: {e.Message}");
         }
         finally
         {
             try { OnSweepComplete?.Invoke(); }
             catch (Exception e) { Plugin.LogError($"OnSweepComplete handler threw: {e.Message}"); }
             Interlocked.Exchange(ref _sweepInFlight, 0);
-            sem.Dispose();
-        }
-    }
-
-    private static int? PingOne(Probe probe)
-    {
-        try
-        {
-            var endPoint = new EndPoint(probe.host, probe.port);
-            var tcpClient = new TCPClient(endPoint, ConnectTimeoutMs, 1000);
-            double pingTimestamp = 0.0;
-            int? rtt = null;
-            var responseEvent = new ManualResetEventSlim(false);
-
-            tcpClient.OnConnected += delegate { tcpClient.SendMessage("ping"); };
-            tcpClient.OnMessageSent += delegate { pingTimestamp = Utils.GetTimestamp(); };
-            tcpClient.OnMessageReceived += delegate
-            {
-                rtt = (int)(Utils.GetTimestamp() - pingTimestamp);
-                responseEvent.Set();
-            };
-
-            tcpClient.Connect();
-            if (tcpClient.IsConnected)
-            {
-                responseEvent.Wait(ResponseTimeoutMs);
-                tcpClient.Disconnect();
-            }
-            return rtt;
-        }
-        catch (Exception e)
-        {
-            Plugin.LogDebug($"Ping to {probe?.host}:{probe?.port} failed: {e.Message}");
-            return null;
         }
     }
 }

@@ -81,7 +81,7 @@ public static class PlayerTextSwapper
                 ApplyNumberOutline(numberText, outlineColor, outlineWidth);
             }
 
-            Plugin.LogDebug($"Set {player.Username.Value} lettering color to {textColor}, outline {outlineColor} width {outlineWidth}");
+            Plugin.LogDebug($"Set {player.Username} lettering color to {textColor}, outline {outlineColor} width {outlineWidth}");
         }
         catch (Exception ex)
         {

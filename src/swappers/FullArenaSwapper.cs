@@ -431,6 +431,10 @@ public static class FullArenaSwapper
     {
         string[] paths =
         {
+            // B1494+ loads mods from a B<version> sub-folder; check that first so a
+            // b1494 build of SceneryChanger wins over a stale root DLL.
+            Path.Combine(PathManager.WorkshopRoot, "3566470321", "B1494", "SceneryChanger.dll"),
+            Path.Combine(PathManager.GameRootFolder, "Plugins", "SceneryChanger", "B1494", "SceneryChanger.dll"),
             // Workshop mod location (item 3566470321)
             Path.Combine(PathManager.WorkshopRoot, "3566470321", "SceneryChanger.dll"),
             // Game Plugins folder

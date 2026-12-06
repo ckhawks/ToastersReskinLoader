@@ -10,8 +10,9 @@
 //
 // Freshness: communities that scale on demand register a server within
 // seconds of provisioning it. The feed is fetched once at startup and
-// again when the browser opens or REFRESH is clicked — before the
-// endpoint list comes back — so it is usually in hand by the time the
+// again whenever a server-list refresh is requested (browser open, REFRESH,
+// Quick Join) — before the endpoint list comes back — so it is usually in
+// hand by the time the
 // rows exist. That is the same moment a new server first appears in the
 // list at all, so no polling is needed. Throttled to one fetch per
 // MinFetchInterval to match the server's own 10s memo.
@@ -44,8 +45,6 @@ internal static class OfficialServerBadges
     private const float MinFetchInterval = 10f;
     private const float LogoRetryAfter = 60f;
     private const int BadgeSize = 32;
-    private const int BadgeGap = 4;
-    private const string MeasureHookClass = "toaster-badge-measure-hooked";
 
     private sealed class Community
     {
@@ -84,14 +83,16 @@ internal static class OfficialServerBadges
         _initialized = true;
         try
         {
-            // Both fire before the endpoint list is requested, so the feed
+            // Raised for every list refresh (browser open, REFRESH click,
+            // Quick Join) before the endpoint list is requested, so the feed
             // races the master-server round trip instead of following it.
-            EventManager.AddEventListener("Event_OnServerBrowserShow", _ => RequestFeed());
-            EventManager.AddEventListener("Event_OnServerBrowserClickRefresh", _ => RequestFeed());
+            EventManager.Subscribe<ServerBrowserRefreshRequested>(OnServerBrowserRefreshRequested);
         }
         catch (Exception e) { Plugin.LogWarning("[OfficialBadges] event hook failed: " + e.Message); }
         RequestFeed();
     }
+
+    private static void OnServerBrowserRefreshRequested(ServerBrowserRefreshRequested _) => RequestFeed();
 
     // Called by the QoL toggle so the badges appear / vanish on an open
     // browser without waiting for the next refresh.
@@ -106,38 +107,20 @@ internal static class OfficialServerBadges
         catch (Exception e) { Plugin.LogWarning("[OfficialBadges] refresh failed: " + e.Message); }
     }
 
-    private static UIServerBrowser CurrentBrowser()
-        => MonoBehaviourSingleton<UIManager>.Instance?.ServerBrowser;
-
     // ─────────────────────────── patches ──────────────────────────────────
 
-    [HarmonyPatch(typeof(UIServerBrowser), "UpdateEndPoints")]
-    private static class Patch_UpdateEndPoints
+    [HarmonyPatch(typeof(UIServerBrowser), "UpdateServerRow")]
+    private static class Patch_UpdateServerRow
     {
-        // Fallback for refreshes that don't go through the two browser
-        // events (e.g. TRL's quick-join). Runs even when the preview-cache
-        // prefix skipped vanilla; throttled, so usually a no-op.
+        // UpdateServerRow re-runs whenever a row is created or re-styled
+        // (ping result, identity toggle), so re-applying here keeps the
+        // badge on every row.
         [HarmonyPostfix]
-        static void Postfix() => RequestFeed();
-    }
-
-    [HarmonyPatch(typeof(UIServerBrowser), "StyleServer")]
-    private static class Patch_StyleServer
-    {
-        // StyleServer re-runs whenever a row is created or re-styled (ping
-        // result, filter change), so re-applying here keeps the badge on
-        // rows that vanilla rebuilt from the template.
-        [HarmonyPostfix]
-        static void Postfix(UIServerBrowser __instance, EndPoint endPoint)
+        static void Postfix(EndPoint endPoint, VisualElement row)
         {
-            if (__instance == null || endPoint == null) return;
-            try
-            {
-                var map = ServerBrowserSort.GetMap(__instance);
-                if (map == null || !map.TryGetValue(endPoint, out var rowElem)) return;
-                ApplyToRow(endPoint, rowElem);
-            }
-            catch (Exception e) { Plugin.LogWarning("[OfficialBadges] StyleServer postfix failed: " + e.Message); }
+            if (endPoint == null || row == null) return;
+            try { ApplyToRow(endPoint, row); }
+            catch (Exception e) { Plugin.LogWarning("[OfficialBadges] UpdateServerRow postfix failed: " + e.Message); }
         }
     }
 
@@ -234,39 +217,29 @@ internal static class OfficialServerBadges
 
     private static void ApplyToAllRows()
     {
-        var browser = CurrentBrowser();
-        if (browser == null) return;
-        var map = ServerBrowserSort.GetMap(browser);
-        if (map == null) return;
-        foreach (var kv in map)
+        var browser = ServerBrowserSort.CurrentBrowser();
+        if (browser == null || !browser.IsInitialized) return;
+        foreach (var kv in ServerBrowserSort.SnapshotRows(browser))
         {
             try { ApplyToRow(kv.Key, kv.Value); }
             catch (Exception e) { Plugin.LogWarning("[OfficialBadges] row apply failed: " + e.Message); }
         }
     }
 
-    private static void ApplyToRow(EndPoint endPoint, VisualElement rowElem)
+    private static void ApplyToRow(EndPoint endPoint, VisualElement row)
     {
-        var serverRow = rowElem?.Q<VisualElement>("Server");
-        if (serverRow == null) return;
-        HookInsetMeasure(serverRow, serverRow.Q<Label>("NameLabel"));
-        var badge = serverRow.Q<Image>(BadgeName);
+        var nameCell = ServerBrowserSort.NameCell(row);
+        if (nameCell == null) return;
+        var badge = BadgeOn(nameCell) as Image;
 
         Community community = null;
         if (Enabled) _byServer.TryGetValue(ServerBrowserSort.MakeKey(endPoint), out community);
         string path = community?.logoSmallPath ?? community?.logoPath;
-        var nameLabel = serverRow.Q<Label>("NameLabel");
         if (path == null)
         {
-            if (badge != null)
-            {
-                badge.RemoveFromHierarchy();
-                ServerBrowserSort.ApplyNameIndent(serverRow, nameLabel);
-            }
+            badge?.RemoveFromHierarchy();
             return;
         }
-
-        if (nameLabel?.parent == null) return;
 
         if (badge == null)
         {
@@ -274,26 +247,23 @@ internal static class OfficialServerBadges
             {
                 name = BadgeName,
                 scaleMode = ScaleMode.ScaleToFit,
-                // Not a Button and not pickable: the game's '.server Button'
-                // USS makes any Button in a row cover the whole row, and a
-                // pickable element would eat clicks meant for the
-                // full-row connect button underneath.
+                // Not a Button and not pickable: the whole row is the click
+                // target that joins the server, and a pickable element would
+                // eat clicks meant for it.
                 pickingMode = PickingMode.Ignore,
             };
+            // The Name cell is a flex row, so the badge is a plain flex
+            // child in front of NameLabel (after the favorite star, see
+            // ServerBrowserSort.OrderNameCell). ScaleToFit keeps the logo
+            // square and centred.
             badge.style.width = BadgeSize;
+            badge.style.height = BadgeSize;
             badge.style.flexShrink = 0;
-            // Absolute over the row's left edge, spanning its height;
-            // ScaleToFit keeps the logo square and vertically centred, and
-            // shrinks it on a row shorter than BadgeSize. NameLabel ignores
-            // flex siblings inserted before it, hence absolute + a matching
-            // NameLabel margin (ServerBrowserSort.ApplyNameIndent) — the
-            // same approach as the favorite star.
-            badge.style.position = Position.Absolute;
-            badge.style.top = 0;
-            badge.style.bottom = 0;
+            badge.style.alignSelf = Align.Center;
         }
 
-        if (badge.parent != serverRow) serverRow.Add(badge);
+        if (badge.parent != nameCell) nameCell.Insert(0, badge);
+        ServerBrowserSort.OrderNameCell(nameCell);
 
         // userData pins which logo this element is waiting for, so a late
         // download for a row that has since changed community is dropped.
@@ -302,93 +272,24 @@ internal static class OfficialServerBadges
         {
             badge.image = cached;
             badge.style.display = DisplayStyle.Flex;
-            ServerBrowserSort.ApplyNameIndent(serverRow, nameLabel);
             return;
         }
 
         // Hidden until the texture arrives, so a slow or failed download
         // leaves no empty gap beside the name.
         badge.style.display = DisplayStyle.None;
-        ServerBrowserSort.ApplyNameIndent(serverRow, nameLabel);
         var badgeRef = badge;
         GetLogo(path, community.logoPath, tex =>
         {
             if (tex == null || badgeRef.userData as string != path) return;
             badgeRef.image = tex;
             badgeRef.style.display = DisplayStyle.Flex;
-            ServerBrowserSort.ApplyNameIndent(serverRow, nameLabel);
         });
     }
 
-    // Width the badge takes in front of the server name, after placing it
-    // where the name text would start (past the star, if any). 0 when the
-    // row has no badge or its logo is still loading. Called by
-    // ServerBrowserSort.ApplyNameIndent, which owns NameLabel's margin
-    // because the favorite star shares it.
-    internal static float LeftIndentFor(VisualElement serverRow, Label nameLabel, float starWidth)
-    {
-        var badge = serverRow?.Q<Image>(BadgeName);
-        if (badge == null || badge.style.display == DisplayStyle.None) return 0;
-
-        // A row shorter than BadgeSize draws the logo at the row's height
-        // (ScaleToFit), so size the element to match or the gap to the
-        // name would grow by the difference.
-        float size = BadgeSize;
-        float rowHeight = serverRow.resolvedStyle.height;
-        if (!float.IsNaN(rowHeight) && rowHeight > 0f) size = Mathf.Min(size, rowHeight);
-
-        badge.style.width = size;
-        badge.style.left = TextInset() + starWidth;
-        return size + BadgeGap;
-    }
-
-    // How far into the row the name text starts in the unmodified layout:
-    // NameLabel's left edge plus its own border and padding. The badge
-    // starts there so it lines up with the text of rows that have no
-    // badge. Every row comes from one template, so it is measured once.
-    //
-    // Only measured on a row nothing has indented yet (no star, no badge:
-    // NameLabel has no inline margin). Measuring an indented row means
-    // subtracting our own margin, and resolvedStyle can report the new
-    // margin before the layout pass that applies it, which gave a
-    // negative inset and pinned the badge to the row's edge.
-    private static float _textInset = -1f;
-    private const float ProvisionalInset = 4f;
-
-    private static float TextInset() => _textInset >= 0f ? _textInset : ProvisionalInset;
-
-    // An inline style that was never set (or was cleared with
-    // StyleKeyword.Null) reads back as Null. One holding a value reads
-    // back as Undefined, so Undefined means "indented", not "unset".
-    private static bool IsUnindented(Label nameLabel)
-        => nameLabel.style.marginLeft.keyword == StyleKeyword.Null;
-
-    private static void HookInsetMeasure(VisualElement serverRow, Label nameLabel)
-    {
-        if (_textInset >= 0f || nameLabel == null) return;
-        if (nameLabel.ClassListContains(MeasureHookClass)) return;
-        nameLabel.AddToClassList(MeasureHookClass);
-        nameLabel.RegisterCallback<GeometryChangedEvent>(_ =>
-        {
-            if (_textInset >= 0f || !IsUnindented(nameLabel)) return;
-            var row = serverRow.worldBound;
-            var label = nameLabel.worldBound;
-            if (float.IsNaN(row.x) || float.IsNaN(label.x) || label.width <= 0f) return;
-
-            var ls = nameLabel.resolvedStyle;
-            _textInset = Mathf.Max(0f, label.xMin - row.xMin
-                                       - serverRow.resolvedStyle.borderLeftWidth
-                                       + ls.borderLeftWidth
-                                       + ls.paddingLeft);
-            Plugin.Log($"[OfficialBadges] name text inset measured at {_textInset:0.#}px");
-            // Rows badged before this used the provisional inset.
-            ApplyToAllRows();
-        });
-    }
-
-    /// <summary>The badge element on a row, if any, for tooltip hit-testing.</summary>
-    internal static VisualElement BadgeOn(VisualElement serverRow)
-        => serverRow?.Q<Image>(BadgeName);
+    /// <summary>The badge element in a row's Name cell, if any.</summary>
+    internal static VisualElement BadgeOn(VisualElement nameCell)
+        => nameCell?.Q<Image>(BadgeName);
 
     // ─────────────────────────── logos ────────────────────────────────────
 

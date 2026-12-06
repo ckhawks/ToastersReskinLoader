@@ -31,6 +31,19 @@ public static class ChangingRoomHelper
     static readonly FieldInfo _numberTextField = typeof(PlayerTorso)
         .GetField("numberText", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    // B1494: SettingsManager.Team/Role are read-only properties over private static fields.
+    // Writing the fields directly keeps the old "preview without persisting" behaviour
+    // (AppearanceTeam/RoleChangeRequested would save the value to disk).
+    static readonly FieldInfo _settingsTeamField = AccessTools.Field(typeof(SettingsManager), "team");
+    static readonly FieldInfo _settingsRoleField = AccessTools.Field(typeof(SettingsManager), "role");
+
+    // B1494: the locker room model repaints itself from settings in these private methods
+    // (replacing the old public SetJerseyID/SetHeadgearID/ShowRoleStick/... calls).
+    static readonly MethodInfo _playerApplySettingsMethod = AccessTools.Method(typeof(LockerRoomPlayer), "ApplySettings");
+    static readonly MethodInfo _stickApplySettingsMethod = AccessTools.Method(typeof(LockerRoomStick), "ApplySettings");
+    static readonly MethodInfo _setRotationFromPresetMethod = AccessTools.Method(typeof(LockerRoomPlayer), "SetRotationFromPreset");
+    private static bool loggedReflectionMissing;
+
     public static StickMesh GetStickMesh(PlayerRole role)
     {
         if (lockerRoomStick == null) return null;
@@ -71,22 +84,16 @@ public static class ChangingRoomHelper
             hasOverride = true;
         }
 
-        // Set the fields directly (no SaveManager persist)
+        // Set the fields directly (no SaveManager persist) and fire the change events
+        // so LockerRoomPlayer/LockerRoomStick repaint the model + stick
         bool teamChanged = SettingsManager.Team != team;
         bool roleChanged = SettingsManager.Role != role;
-        SettingsManager.Team = team;
-        SettingsManager.Role = role;
-
-        // Fire events so game controllers update the model + stick
-        if (teamChanged)
-            EventManager.TriggerEvent("Event_OnTeamChanged", new Dictionary<string, object> { { "value", team } });
-        if (roleChanged)
-            EventManager.TriggerEvent("Event_OnRoleChanged", new Dictionary<string, object> { { "value", role } });
+        SetTeamRoleWithoutSaving(team, role);
 
         // If neither changed, the events won't fire and our patches won't run.
         // Force a refresh in that case.
         if (!teamChanged && !roleChanged)
-            ForceModelRefresh(team, role);
+            ForceModelRefresh();
 
         // Apply everything our patches might miss (colors, tapes, lettering)
         ApplyCustomizationsAfterGameUpdate(team, role);
@@ -101,12 +108,15 @@ public static class ChangingRoomHelper
         if (!hasOverride) return;
 
         hasOverride = false;
-        SettingsManager.Team = savedTeam;
-        SettingsManager.Role = savedRole;
+        bool changed = SettingsManager.Team != savedTeam || SettingsManager.Role != savedRole;
+        SetTeamRoleWithoutSaving(savedTeam, savedRole);
 
-        // Fire events to restore
-        EventManager.TriggerEvent("Event_OnTeamChanged", new Dictionary<string, object> { { "value", savedTeam } });
-        EventManager.TriggerEvent("Event_OnRoleChanged", new Dictionary<string, object> { { "value", savedRole } });
+        // Restore the model even if nothing changed (events only fire on a real change)
+        if (!changed)
+        {
+            Scan();
+            ForceModelRefresh();
+        }
 
         // Apply our customizations for the restored context
         ApplyCustomizationsAfterGameUpdate(savedTeam, savedRole);
@@ -125,7 +135,7 @@ public static class ChangingRoomHelper
         var role = SettingsManager.Role;
 
         // Force the game to re-apply its defaults so our postfixes re-fire
-        ForceModelRefresh(team, role);
+        ForceModelRefresh();
 
         // Apply everything our patches might miss
         ApplyCustomizationsAfterGameUpdate(team, role);
@@ -133,26 +143,63 @@ public static class ChangingRoomHelper
 
     // ==================== INTERNAL ====================
 
+    private static void LogReflectionMissingOnce(string what)
+    {
+        if (loggedReflectionMissing) return;
+        loggedReflectionMissing = true;
+        Plugin.LogWarning($"[ChangingRoomHelper] {what} not found in this game build; locker room preview may not update");
+    }
+
     /// <summary>
-    /// Forces the game's locker room model to re-apply by calling Set methods directly.
-    /// This triggers our Harmony postfixes on SetJerseyID/SetHeadgearID/SetSkinID.
+    /// Sets SettingsManager.Team/Role without saving them, then raises TeamChanged/RoleChanged
+    /// (only for values that changed, like the game does) so the locker room model and stick repaint.
+    /// Falls back to the persisting request events if the private fields are missing.
     /// </summary>
-    private static void ForceModelRefresh(PlayerTeam team, PlayerRole role)
+    private static void SetTeamRoleWithoutSaving(PlayerTeam team, PlayerRole role)
+    {
+        PlayerTeam oldTeam = SettingsManager.Team;
+        PlayerRole oldRole = SettingsManager.Role;
+
+        if (_settingsTeamField == null || _settingsRoleField == null)
+        {
+            LogReflectionMissingOnce("SettingsManager.team/role");
+            if (oldTeam != team) EventManager.Trigger(new AppearanceTeamChangeRequested(team));
+            if (oldRole != role) EventManager.Trigger(new AppearanceRoleChangeRequested(role));
+            return;
+        }
+
+        _settingsTeamField.SetValue(null, team);
+        _settingsRoleField.SetValue(null, role);
+
+        if (oldTeam != team) EventManager.Trigger(new TeamChanged(oldTeam, team));
+        if (oldRole != role) EventManager.Trigger(new RoleChanged(oldRole, role));
+    }
+
+    /// <summary>
+    /// Forces the game's locker room model to re-apply from the current settings by invoking
+    /// the private LockerRoomPlayer/LockerRoomStick.ApplySettings. This triggers our Harmony
+    /// postfixes on LockerRoomPlayer.ApplySettings and LockerRoomStick.SetSkinID.
+    /// </summary>
+    private static void ForceModelRefresh()
     {
         if (lockerRoomPlayer != null)
         {
-            lockerRoomPlayer.SetLegsPadsActive(role == PlayerRole.Goalie);
-            lockerRoomPlayer.SetJerseyID(SettingsManager.GetJerseyID(team, role), team);
-            lockerRoomPlayer.SetHeadgearID(SettingsManager.GetHeadgearID(team, role), role);
+            if (_playerApplySettingsMethod != null) _playerApplySettingsMethod.Invoke(lockerRoomPlayer, null);
+            else LogReflectionMissingOnce("LockerRoomPlayer.ApplySettings");
         }
 
         if (lockerRoomStick != null)
         {
-            lockerRoomStick.ShowRoleStick(role);
-            lockerRoomStick.SetSkinID(SettingsManager.GetStickSkinID(team, role), team, role);
-            lockerRoomStick.SetShaftTapeID(SettingsManager.GetStickShaftTapeID(team, role), role);
-            lockerRoomStick.SetBladeTapeID(SettingsManager.GetStickBladeTapeID(team, role), role);
+            if (_stickApplySettingsMethod != null) _stickApplySettingsMethod.Invoke(lockerRoomStick, null);
+            else LogReflectionMissingOnce("LockerRoomStick.ApplySettings");
         }
+    }
+
+    private static void SetRotationFromPreset(LockerRoomPlayer player, string preset)
+    {
+        if (player == null) return;
+        if (_setRotationFromPresetMethod != null) _setRotationFromPresetMethod.Invoke(player, new object[] { preset });
+        else LogReflectionMissingOnce("LockerRoomPlayer.SetRotationFromPreset");
     }
 
     /// <summary>
@@ -362,7 +409,7 @@ public static class ChangingRoomHelper
         if (!IsInMainMenu()) return;
         Scan();
         if (lockerRoomPlayer != null)
-            lockerRoomPlayer.SetBeardID(beardID);
+            GetPlayerMesh()?.SetBeardID(beardID);
     }
 
     public static void SetMustacheID(int mustacheID)
@@ -370,7 +417,7 @@ public static class ChangingRoomHelper
         if (!IsInMainMenu()) return;
         Scan();
         if (lockerRoomPlayer != null)
-            lockerRoomPlayer.SetMustacheID(mustacheID);
+            GetPlayerMesh()?.SetMustacheID(mustacheID);
     }
 
     /// <summary>
@@ -456,7 +503,7 @@ public static class ChangingRoomHelper
         if (lockerRoomPlayer != null)
         {
             lockerRoomPlayer.AllowRotation = false;
-            lockerRoomPlayer.SetRotationFromPreset("front");
+            SetRotationFromPreset(lockerRoomPlayer, "front");
         }
     }
 
@@ -469,7 +516,7 @@ public static class ChangingRoomHelper
         if (lockerRoomPlayer != null)
         {
             lockerRoomPlayer.AllowRotation = false;
-            lockerRoomPlayer.SetRotationFromPreset("front");
+            SetRotationFromPreset(lockerRoomPlayer, "front");
         }
     }
 
@@ -572,7 +619,7 @@ public static class ChangingRoomHelper
         var team = SettingsManager.Team;
         var role = SettingsManager.Role;
 
-        ForceModelRefresh(team, role);
+        ForceModelRefresh();
         ApplyCustomizationsAfterGameUpdate(team, role);
     }
 }

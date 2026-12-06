@@ -12,6 +12,11 @@
 // True runtime USS injection isn't possible from a plugin (StyleSheet is an
 // Editor-built asset), so this hooks UIDocument.OnEnable and a per-root
 // GeometryChangedEvent to catch dropdowns added lazily.
+//
+// b1494: the game UI is no longer a UIDocument. UIManager renders through a
+// PanelRenderer and exposes its root as UIManager.RootVisualElement, which is
+// null until the first UIReady and replaced on every UI reload, so that root is
+// hooked on enable (if ready) and again on each UIReady.
 
 using System;
 using System.Collections.Generic;
@@ -52,6 +57,9 @@ public static class VanillaUIRetheme
         foreach (var doc in UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsSortMode.None))
             HookDocument(doc);
 
+        EventManager.Subscribe<UIReady>(OnUIReady);
+        HookRoot(GameSingleton<UIManager>.Instance?.RootVisualElement);
+
         Plugin.Log("[VanillaUIRetheme] Enabled");
     }
 
@@ -59,6 +67,8 @@ public static class VanillaUIRetheme
     {
         if (!active) return;
         active = false;
+
+        EventManager.Unsubscribe<UIReady>(OnUIReady);
 
         foreach (var root in hookedRoots)
         {
@@ -85,10 +95,20 @@ public static class VanillaUIRetheme
         }
     }
 
+    private static void OnUIReady(UIReady message)
+    {
+        if (!active) return;
+        HookRoot(GameSingleton<UIManager>.Instance?.RootVisualElement);
+    }
+
     private static void HookDocument(UIDocument doc)
     {
         if (doc == null) return;
-        var root = doc.rootVisualElement;
+        HookRoot(doc.rootVisualElement);
+    }
+
+    private static void HookRoot(VisualElement root)
+    {
         if (root == null || !hookedRoots.Add(root)) return;
 
         root.RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);

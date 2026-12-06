@@ -9,8 +9,10 @@ using ToasterReskinLoader.core;
 namespace ToasterReskinLoader.social.probe;
 
 /// Fetches the matchmaking probe list on demand via the game's
-/// "playerGetProbesRequest" / "playerGetProbesResponse" websocket round-trip and
-/// persists it to disk so the panel can render on a cold start.
+/// PlayerGetProbesRequest backend query (b1494: typed requests through
+/// BackendTransportManager, answered as PlayerGetProbesResponded) and persists it
+/// to disk so the panel can render on a cold start. Responses to the game's own
+/// probe requests are captured too.
 ///
 /// Successor to BeaconCache: the game migrated Edgegap Beacons -> Probes, so the
 /// old passive "playerBeaconRttRequest" capture is replaced by an active request.
@@ -38,47 +40,50 @@ public static class ProbeCache
     public static void Initialize()
     {
         TryLoadFromDisk();
-        WebSocketManager.AddMessageListener("playerGetProbesResponse", OnPlayerGetProbesResponse);
+        EventManager.Subscribe<PlayerGetProbesResponded>(OnPlayerGetProbesResponded);
         Plugin.Log($"ProbeCache initialized (cached {_probes.Length} probe(s))");
     }
 
     public static void Shutdown()
     {
-        WebSocketManager.RemoveMessageListener("playerGetProbesResponse", OnPlayerGetProbesResponse);
+        EventManager.Unsubscribe<PlayerGetProbesResponded>(OnPlayerGetProbesResponded);
     }
 
     /// Ask the backend for the current probe catalog. The response arrives on
-    /// OnPlayerGetProbesResponse, which caches it and raises OnProbesUpdated.
+    /// OnPlayerGetProbesResponded, which caches it and raises OnProbesUpdated.
+    /// It is a query: sent before the player is authenticated it is held and
+    /// sent after authentication instead of dropped.
     public static void RequestProbes()
     {
         try
         {
-            WebSocketManager.Emit("playerGetProbesRequest", null, "playerGetProbesResponse");
+            BackendTransportManager.Send(new PlayerGetProbesRequest());
         }
         catch (Exception e)
         {
-            Plugin.LogError($"ProbeCache failed to emit playerGetProbesRequest: {e.Message}");
+            Plugin.LogError($"ProbeCache failed to send PlayerGetProbesRequest: {e.Message}");
         }
     }
 
-    private static void OnPlayerGetProbesResponse(Dictionary<string, object> message)
+    // Raised on the main thread by BackendTransportManager.
+    private static void OnPlayerGetProbesResponded(PlayerGetProbesResponded message)
     {
         try
         {
-            var inMessage = (InMessage)message["inMessage"];
-            var response = inMessage.GetData<PlayerGetProbesResponse>();
-            var probes = response?.data?.probes;
+            var response = message.Response;
+            if (response == null || !response.success) return;
+            var probes = response.data?.probes;
             if (probes == null || probes.Length == 0) return;
 
             lock (_lock) _probes = probes;
-            Plugin.LogDebug($"Captured {probes.Length} probe(s) from playerGetProbesResponse");
+            Plugin.LogDebug($"Captured {probes.Length} probe(s) from PlayerGetProbesResponded");
 
             TrySaveToDisk(probes);
             OnProbesUpdated?.Invoke();
         }
         catch (Exception e)
         {
-            Plugin.LogError($"ProbeCache failed to parse playerGetProbesResponse: {e.Message}");
+            Plugin.LogError($"ProbeCache failed to read PlayerGetProbesResponded: {e.Message}");
         }
     }
 

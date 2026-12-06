@@ -12,12 +12,14 @@ public static class JerseySwapper
     private static Dictionary<ulong, Texture> originalBlueTorsoTextures = new Dictionary<ulong, Texture>();
     private static Dictionary<ulong, Texture> originalRedTorsoTextures = new Dictionary<ulong, Texture>();
 
-    static readonly FieldInfo _meshRendererTexturerTorsoField = typeof(PlayerTorso)
+    // B1494: PlayerGroin is gone (PlayerMesh.PlayerGroin is a plain JerseyTexturer)
+    // and PlayerTorso derives from JerseyTexturer, which now owns the private
+    // meshRendererTexturer field. GetField does not see a base class's private
+    // fields, so it must be resolved on JerseyTexturer for both parts.
+    static readonly FieldInfo _meshRendererTexturerTorsoField = typeof(JerseyTexturer)
         .GetField("meshRendererTexturer",
             BindingFlags.Instance | BindingFlags.NonPublic);
-    static readonly FieldInfo _meshRendererTexturerGroinField = typeof(PlayerGroin)
-        .GetField("meshRendererTexturer",
-            BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly FieldInfo _meshRendererTexturerGroinField = _meshRendererTexturerTorsoField;
 
     // B1117 rewrote MeshRendererTexturer to apply the jersey as a per-renderer
     // MaterialPropertyBlock override on `texturePropertyName` (default "_BaseMap")
@@ -117,19 +119,19 @@ public static class JerseySwapper
         if (player == null)
             return;
 
-        Plugin.LogDebug($"Setting jersey for {player.Username.Value} {player.Team} isReplay {player.IsReplay.Value}");
+        Plugin.LogDebug($"Setting jersey for {player.Username} {player.Team} isReplay {player.IsReplay}");
         PlayerTeam team = player.Team;
 
         if (team is not (PlayerTeam.Blue or PlayerTeam.Red))
         {
-            Plugin.LogDebug($"Player {player.Username.Value} is not on red or blue team, not swapping jersey.");
+            Plugin.LogDebug($"Player {player.Username} is not on red or blue team, not swapping jersey.");
             return;
         }
 
         if (player.PlayerBody == null || player.PlayerBody.PlayerMesh == null ||
             player.PlayerBody.PlayerMesh.PlayerTorso == null)
         {
-            Plugin.LogDebug($"Player {player.Username.Value} is missing body parts, will retry on ApplyCustomizations.");
+            Plugin.LogDebug($"Player {player.Username} is missing body parts, will retry on ApplyCustomizations.");
             return;
         }
 
@@ -188,7 +190,7 @@ public static class JerseySwapper
                 ApplyJerseyTexture(groinMeshRendererTexturer, ReskinProfileManager.currentProfile.redSkaterGroin, originalRedGroin);
             }
         }
-        Plugin.LogDebug($"Set jersey for {player.Username.Value.ToString()}");
+        Plugin.LogDebug($"Set jersey for {player.Username}");
 
         // Female bodies render a separate torso/groin replacement whose jersey is a
         // one-time property-block copy; re-sync it now so this re-apply reaches the

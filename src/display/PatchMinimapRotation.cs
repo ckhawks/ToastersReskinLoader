@@ -43,8 +43,10 @@ public static class PatchMinimapRotation
     private static readonly FieldInfo _contentField = typeof(UIMinimap)
         .GetField("content", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    private static readonly FieldInfo _playerMapField = typeof(UIMinimap)
-        .GetField("playerBodyVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
+    // b1494: MinimapMarker rows (new) live in their own layer beside content and
+    // are placed with the same minimap offset, so they pan/rotate with the map.
+    private static readonly FieldInfo _markersField = typeof(UIMinimap)
+        .GetField("markers", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private static readonly Rotate _identityRotate = new Rotate(new Angle(0f, AngleUnit.Degree));
 
@@ -83,6 +85,7 @@ public static class PatchMinimapRotation
             var content = _contentField?.GetValue(__instance) as VisualElement;
             var background = _backgroundField?.GetValue(__instance) as VisualElement;
             var foreground = _foregroundField?.GetValue(__instance) as VisualElement;
+            var markers = _markersField?.GetValue(__instance) as VisualElement;
 
             if (mode == "followPlayer" &&
                 TryComputeFollow(__instance, content, out float deg, out Translate translate, out TransformOrigin origin))
@@ -96,6 +99,7 @@ public static class PatchMinimapRotation
                 ApplyLayerTransform(content, deg, translate, origin);
                 ApplyLayerTransform(background, deg, translate, origin);
                 ApplyLayerTransform(foreground, deg, translate, origin);
+                ApplyLayerTransform(markers, deg, translate, origin);
                 CounterRotateLabels(__instance, deg);
                 _rotated.Add(__instance);
                 return;
@@ -107,6 +111,7 @@ public static class PatchMinimapRotation
                 ResetLayerTransform(content);
                 ResetLayerTransform(background);
                 ResetLayerTransform(foreground);
+                ResetLayerTransform(markers);
                 RestoreChainOverflow();
                 minimap.style.rotate = new Rotate(new Angle(-90f, AngleUnit.Degree));
                 CounterRotateLabels(__instance, -90f);
@@ -118,6 +123,7 @@ public static class PatchMinimapRotation
             ResetLayerTransform(content);
             ResetLayerTransform(background);
             ResetLayerTransform(foreground);
+            ResetLayerTransform(markers);
             minimap.style.rotate = _identityRotate;
             RestoreChainOverflow();
             CounterRotateLabels(__instance, 0f);
@@ -133,7 +139,7 @@ public static class PatchMinimapRotation
             deg = 0f; translate = default; origin = default;
             if (content == null) return false;
 
-            var local = PlayerManager.Instance != null ? PlayerManager.Instance.GetLocalPlayer() : null;
+            var local = PlayerRegistry.LocalPlayer;
             var body = local != null ? local.PlayerBody : null;
             if (body == null) return false;
 
@@ -144,10 +150,13 @@ public static class PatchMinimapRotation
             var bounds = inst.Bounds;
             if (bounds.size.x == 0f || bounds.size.z == 0f) return false;
 
-            // UIMinimap mirrors world positions for Red, so do the same here.
-            Vector3 pos = inst.Team == PlayerTeam.Blue ? body.transform.position : -body.transform.position;
+            // UIMinimap mirrors world positions (and turns player icons 180°) for any
+            // local team other than Blue, so do the same here. b1494: the view has no
+            // Team field any more; it reads the local player's team (UIView.LocalTeam).
+            PlayerTeam team = local.Team;
+            Vector3 pos = team == PlayerTeam.Blue ? body.transform.position : -body.transform.position;
             float yaw = body.transform.rotation.eulerAngles.y;
-            if (inst.Team == PlayerTeam.Red) yaw += 180f;
+            if (team != PlayerTeam.Blue) yaw += 180f;
             // +180 over the naive -yaw: with the map upright the local player's arrow points
             // "down", so we turn an extra half-turn to bring their facing to the top.
             deg = 180f - yaw;
@@ -189,16 +198,13 @@ public static class PatchMinimapRotation
         // map/widget rotation (they're descendants of the rotated element).
         private static void CounterRotateLabels(UIMinimap inst, float deg)
         {
-            // B1117: playerBodyVisualElementMap is now a (Root, Body) tuple dict.
-            if (_playerMapField?.GetValue(inst) is not IDictionary<PlayerBody, (VisualElement Root, VisualElement Body)> playerMap) return;
-            foreach (var kvp in playerMap)
+            // b1494: rows are a KeyedElementList<PlayerBody, PlayerRow>; walk the row roots.
+            MinimapSwapper.ForEachPlayerRow(inst, (body, rootEl) =>
             {
-                var rootEl = kvp.Value.Root;
-                if (rootEl == null) continue;
                 var label = rootEl.Q<Label>("NumberLabel");
                 if (label != null)
                     label.style.rotate = new Rotate(new Angle(-deg, AngleUnit.Degree));
-            }
+            });
         }
 
         // Walk from the minimap up to the panel root, turning off clipping so the map can

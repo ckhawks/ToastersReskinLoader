@@ -83,7 +83,7 @@ namespace ToasterReskinLoader.swappers
 
             if (leftRenderer == null || rightRenderer == null)
             {
-                Plugin.LogDebug($"Could not find leg pad renderers for {player.Username.Value}");
+                Plugin.LogDebug($"Could not find leg pad renderers for {player.Username}");
                 return;
             }
 
@@ -107,13 +107,13 @@ namespace ToasterReskinLoader.swappers
                     ReskinProfileManager.currentProfile.redLegPadDefaultColor);
             }
 
-            Plugin.LogDebug($"Set leg pads for {player.Username.Value} ({team})");
+            Plugin.LogDebug($"Set leg pads for {player.Username} ({team})");
         }
 
         // Updates leg pads for all players on a team
         private static void UpdateTeamLegPads(PlayerTeam team)
         {
-            var players = PlayerManager.Instance.GetPlayersByTeam(team);
+            var players = PlayerRegistry.GetPlayersByTeam(team);
             foreach (Player player in players)
             {
                 if (player.Role == PlayerRole.Goalie)

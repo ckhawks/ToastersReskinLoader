@@ -114,8 +114,10 @@ public static class PathManager
     ///   &lt;library&gt;\steamapps\workshop\content\2994020   (workshop root)
     ///
     /// This avoids any hardcoded machine-specific path and works identically for:
-    ///  - Workshop install: DLL at ...\workshop\content\2994020\&lt;workshopId&gt;\ToasterReskinLoader.dll
-    ///  - Local/dev install: DLL at ...\common\Puck\Plugins\ToasterReskinLoader\ToasterReskinLoader.dll
+    ///  - Workshop install: DLL at ...\workshop\content\2994020\&lt;workshopId&gt;\B1494\ToasterReskinLoader.dll
+    ///  - Local/dev install: DLL at ...\common\Puck\Plugins\ToasterReskinLoader\B1494\ToasterReskinLoader.dll
+    /// (b1494+ loads mods from a B&lt;version&gt; sub-folder, so the DLL's own folder is one
+    /// level deeper than the mod root; nothing here depends on the DLL location.)
     /// </summary>
     private static string ResolveWorkshopRoot()
     {

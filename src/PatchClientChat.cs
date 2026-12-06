@@ -14,11 +14,13 @@ namespace ToasterReskinLoader;
 /// </summary>
 public static class PatchClientChat
 {
-    [HarmonyPatch(typeof(ChatManagerController), "Event_OnChatSubmitMessage")]
-    class PatchChatManagerControllerEventOnChatSubmitMessage
+    // b1494: ChatManagerController is gone. UIChat raises ChatMessageSendRequested on submit and
+    // ChatManager.OnChatMessageSendRequested sends it; skipping that handler keeps it local.
+    [HarmonyPatch(typeof(ChatManager), "OnChatMessageSendRequested")]
+    class PatchChatManagerOnChatMessageSendRequested
     {
         [HarmonyPrefix]
-        static bool Prefix(ChatManagerController __instance, Dictionary<string, object> message)
+        static bool Prefix(ChatMessageSendRequested message)
         {
             // Debug-only: stay completely inert (no logging, no command interception) in normal
             // play. The patch is still registered by PatchAll, but does nothing unless the user
@@ -28,8 +30,8 @@ public static class PatchClientChat
 
             try
             {
-                string content = (string)message["content"];
-                Plugin.Log($"Patch: ChatManagerController.Event_OnChatSubmitMessage (Prefix) was called.");
+                string content = message.Content ?? "";
+                Plugin.Log($"Patch: ChatManager.OnChatMessageSendRequested (Prefix) was called.");
                 string[] messageParts = content.Split(' ');
 
                 if (messageParts[0].Equals($"/hierarchy"))

@@ -1,4 +1,4 @@
-// ReskinProfileManager.cs
+﻿// ReskinProfileManager.cs
 
 using System;
 using System.Collections.Generic;
@@ -1040,6 +1040,8 @@ public static class ReskinProfileManager
         public bool glassEnabled = true;
         [PresetField("Arena", "Scoreboard enabled")]
         public bool scoreboardEnabled = true;
+        [PresetField("Arena", "Banners enabled")]
+        public bool bannersEnabled = true;
         [PresetField("Arena", "Ice", ReskinType = "rink_ice")]
         public ReskinRegistry.ReskinEntry ice;
         [PresetField("Arena", "Ice smoothness")]

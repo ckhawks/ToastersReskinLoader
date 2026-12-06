@@ -11,7 +11,7 @@ using System.Reflection;
 using UnityEngine;
 using UnityEngine.UIElements;
 using ToasterReskinLoader.core;
-using ToasterReskinLoader.hud; // HideInactiveChat
+using ToasterReskinLoader.hud; // HideInactiveChat, ChatViewLocator
 
 namespace ToasterReskinLoader.ui.sections;
 
@@ -111,7 +111,7 @@ public static class ChatSection
 
     public static void ApplyChatHeight(float height)
     {
-        var uiChat = MonoBehaviourSingleton<UIManager>.Instance?.Chat;
+        var uiChat = ChatViewLocator.Chat;
         if (uiChat == null) return;
 
         var chat = _chatField?.GetValue(uiChat) as VisualElement;
@@ -123,7 +123,7 @@ public static class ChatSection
 
     public static void ApplyChatBackground(bool enabled)
     {
-        var uiChat = MonoBehaviourSingleton<UIManager>.Instance?.Chat;
+        var uiChat = ChatViewLocator.Chat;
         if (uiChat == null) return;
 
         var chat = _chatField?.GetValue(uiChat) as VisualElement;
@@ -140,7 +140,7 @@ public static class ChatSection
 
     public static void ApplyQuickChatPosition()
     {
-        var uiChat = MonoBehaviourSingleton<UIManager>.Instance?.Chat;
+        var uiChat = ChatViewLocator.Chat;
         if (uiChat == null) return;
 
         var quickChat = _quickChatField?.GetValue(uiChat) as VisualElement;

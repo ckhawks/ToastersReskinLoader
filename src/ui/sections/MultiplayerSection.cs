@@ -54,7 +54,7 @@ public static class MultiplayerSection
                 if (v) ProbePing.Enable();
                 else   ProbePing.Disable();
             });
-        SettingsUI.Note(root, "Adds a panel to the Play menu listing matchmaking regions with live ping.");
+        SettingsUI.Note(root, "Adds a panel to the Competitive (matchmaking) screen listing matchmaking regions with live ping.");
 
         SettingsUI.ToggleRow(root, "Auto-connect to matchmaking matches", cfg.enableAutoConnectMatchmaking,
             v =>

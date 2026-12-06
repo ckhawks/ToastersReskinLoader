@@ -41,7 +41,9 @@ public class EmoteHover : MonoBehaviour
         return instance;
     }
 
-    public static void Track(Label label)
+    // viewport: the scroll viewport that clips the label. Pass it when the label is not in its
+    // ScrollView yet (a chat row is tracked before UIChat adds it).
+    public static void Track(Label label, VisualElement viewport = null)
     {
         // A re-rendered message is tracked already; its hits refresh on the next layout.
         if (instance == null || instance.tracked.Exists(t => t.Label == label))
@@ -51,7 +53,7 @@ public class EmoteHover : MonoBehaviour
         var entry = new Tracked
         {
             Label = label,
-            Viewport = label.GetFirstAncestorOfType<ScrollView>()?.contentViewport,
+            Viewport = viewport ?? label.GetFirstAncestorOfType<ScrollView>()?.contentViewport,
         };
         label.PostProcessTextVertices = glyphs => instance.CollectHits(entry, glyphs);
         instance.tracked.Add(entry);

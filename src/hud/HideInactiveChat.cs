@@ -16,8 +16,8 @@
 // Lifecycle hooks:
 //   UIChatMessage.Blur      check if every row is blurred → hide.
 //   UIChatMessage.Focus     un-hide (new message OR user opened chat).
-//   UIChat.Show             apply visuals; hide if all rows blurred.
-//   UIChat.AddChatMessage   pin new message's opacity to 1 when
+//   UIChat.HandleShown      apply visuals; hide if all rows blurred.
+//   UIChat.CreateChatMessageRow  pin new message's opacity to 1 when
 //                            enableChatNoFade is on.
 //   UIChat.StartInput       force show; add "[TEAM]" prefix on team chat.
 //   UIChat.StopInput        re-check hide; clear "[TEAM]" prefix.
@@ -55,7 +55,6 @@ internal static class HideInactiveChat
     // caches internally so this is cheap, but stashing them locally avoids
     // the dictionary lookup on the hot path.
     private static System.Reflection.FieldInfo _fiChatContainer;
-    private static System.Reflection.FieldInfo _fiUiChatMessages;
     private static System.Reflection.FieldInfo _fiScrollView;
     private static System.Reflection.FieldInfo _fiSmoothScrollTween;
     private static System.Reflection.FieldInfo _fiIsScrolling;
@@ -94,14 +93,11 @@ internal static class HideInactiveChat
         return _fiChatContainer?.GetValue(chat) as VisualElement;
     }
 
-    private static IList<UIChatMessage> GetUIChatMessages(UIChat chat)
-    {
-        if (chat == null) return null;
-        if (_fiUiChatMessages == null) _fiUiChatMessages = AccessTools.Field(typeof(UIChat), "uiChatMessages");
-        return _fiUiChatMessages?.GetValue(chat) as IList<UIChatMessage>;
-    }
+    // b1494: the rows live in UIChat.chatMessageRows (keyed by ChatMessage), not a list.
+    private static IReadOnlyCollection<UIChatMessage> GetUIChatMessages(UIChat chat) =>
+        ChatViewLocator.Rows(chat);
 
-    private static UIChat GetChat() => MonoBehaviourSingleton<UIManager>.Instance?.Chat;
+    private static UIChat GetChat() => ChatViewLocator.Chat;
 
     private static void ShowChatContainer(UIChat chat = null)
     {
@@ -156,9 +152,9 @@ internal static class HideInactiveChat
         var messages = GetUIChatMessages(chat);
         if (messages == null) return;
         var opacity = WantNoFade ? new StyleFloat(1f) : new StyleFloat(StyleKeyword.Null);
-        for (int i = 0; i < messages.Count; i++)
+        foreach (var message in messages)
         {
-            var lbl = messages[i]?.VisualElement?.Q<Label>();
+            var lbl = message?.VisualElement?.Q<Label>();
             if (lbl == null) continue;
             try { lbl.style.opacity = opacity; }
             catch { }
@@ -184,9 +180,9 @@ internal static class HideInactiveChat
             // Flex. Only hide once there has been at least one message
             // AND every row is now blurred.
             if (messages == null || messages.Count == 0) return;
-            for (int i = 0; i < messages.Count; i++)
+            foreach (var message in messages)
             {
-                var ve = messages[i]?.VisualElement;
+                var ve = message?.VisualElement;
                 if (ve == null) continue;
                 var lbl = ve.Q<Label>();
                 // Any live (non-blurred) message keeps the panel up.
@@ -244,21 +240,18 @@ internal static class HideInactiveChat
     // handled by the UIChatMessage.Focus postfix below — vanilla
     // constructs every UIChatMessage with Focus(), so well-behaved
     // chat paths un-hide the panel automatically.
-    [HarmonyPatch(typeof(UIChat), "AddChatMessage")]
+    // (b1494 removed UIChat.AddChatMessage; CreateChatMessageRow builds each row.)
+    [HarmonyPatch(typeof(UIChat), "CreateChatMessageRow")]
     private static class UIChat_AddChatMessage_Postfix
     {
-        private static void Postfix(UIChat __instance)
+        private static void Postfix(UIChatMessage __result)
         {
             try
             {
                 if (WantNoFade)
                 {
-                    var messages = GetUIChatMessages(__instance);
-                    if (messages != null && messages.Count > 0)
-                    {
-                        var lbl = messages[messages.Count - 1]?.VisualElement?.Q<Label>();
-                        if (lbl != null) lbl.style.opacity = 1f;
-                    }
+                    var lbl = __result?.VisualElement?.Q<Label>();
+                    if (lbl != null) lbl.style.opacity = 1f;
                 }
             }
             catch (Exception e) { Debug.LogWarning("[QoL] hide-inactive-chat add-message failed: " + e.Message); }
@@ -284,7 +277,8 @@ internal static class HideInactiveChat
 
     // ---- chat-level patches ----
 
-    [HarmonyPatch(typeof(UIChat), "Show")]
+    // b1494 has no UIChat.Show; HandleShown runs when the view becomes visible.
+    [HarmonyPatch(typeof(UIChat), "HandleShown")]
     private static class UIChat_Show_Postfix
     {
         private static void Postfix(UIChat __instance)
@@ -310,10 +304,6 @@ internal static class HideInactiveChat
     [HarmonyPatch(typeof(UIChat), "StartInput")]
     private static class UIChat_StartInput_Postfix
     {
-        // The `isTeamChat` arg has a default value (`false`) on
-        // vanilla, so Harmony can match the call either way. We grab
-        // the resolved IsTeamChat off the instance afterward to be
-        // safe.
         private static void Postfix(UIChat __instance)
         {
             // User opened chat to type — always show the container, even

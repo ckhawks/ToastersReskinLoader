@@ -12,6 +12,7 @@ public static class ArenaSwapper
 {
     private static List<GameObject> hiddenOutdoorObjects = new List<GameObject>();
     private static List<GameObject> hiddenScoreboardObjects = new List<GameObject>();
+    private static List<GameObject> hiddenBannerObjects = new List<GameObject>();
 
     public static void UpdateCrowdState()
     {
@@ -88,6 +89,32 @@ public static class ArenaSwapper
             Plugin.LogError($"Error when updating glass state: {e.Message}");
         }
     }
+
+    public static void UpdateBannersState()
+    {
+        try
+        {
+            if (ReskinProfileManager.currentProfile.bannersEnabled)
+            {
+                ShowTrackedObjects(hiddenBannerObjects);
+            }
+            else
+            {
+                HideObjectsByName(namesOfBannerObjects, hiddenBannerObjects);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"Error when updating banners state: {e.Message}");
+        }
+    }
+
+    // B1494 added four hanging banners (Blue Left/Right, Red Left/Right), all
+    // children of one "Banners" node in the level prefab.
+    private static string[] namesOfBannerObjects = new[]
+    {
+        "Banners",
+    };
 
     private static string[] namesOfOutdoorObjects = new[]
     {
@@ -213,10 +240,24 @@ public static class ArenaSwapper
         ShowTrackedObjects(hiddenOutdoorObjects,
             go => SetMeshRendererEnabled(go, true));
 
+    // B1494 made Scoreboard.TurnOn/TurnOff private (the scoreboard drives itself
+    // from GameStateChanged), so they are invoked by reflection.
+    private static readonly MethodInfo _scoreboardTurnOnMethod =
+        AccessTools.Method(typeof(Scoreboard), "TurnOn");
+    private static readonly MethodInfo _scoreboardTurnOffMethod =
+        AccessTools.Method(typeof(Scoreboard), "TurnOff");
+
+    private static void InvokeScoreboard(GameObject go, MethodInfo method)
+    {
+        Scoreboard scoreboard = go.GetComponent<Scoreboard>();
+        if (scoreboard != null && method != null)
+            method.Invoke(scoreboard, null);
+    }
+
     public static void HideScoreboardObjects() =>
         HideObjectsByName(namesOfScoreboardObjects, hiddenScoreboardObjects, go =>
         {
-            go.GetComponent<Scoreboard>()?.TurnOff();
+            InvokeScoreboard(go, _scoreboardTurnOffMethod);
             SetAllRenderersEnabled(go, false);
         });
 
@@ -224,7 +265,7 @@ public static class ArenaSwapper
         ShowTrackedObjects(hiddenScoreboardObjects, go =>
         {
             SetAllRenderersEnabled(go, true);
-            go.GetComponent<Scoreboard>()?.TurnOn();
+            InvokeScoreboard(go, _scoreboardTurnOnMethod);
         });
 
     private static readonly List<MeshRenderer> hiddenGlassRenderers = new List<MeshRenderer>();
@@ -245,7 +286,8 @@ public static class ArenaSwapper
         hiddenGlassRenderers.Clear();
     }
 
-    [HarmonyPatch(typeof(CrowdManager), nameof(CrowdManager.RegisterCrowdPosition))]
+    // B1494: RegisterCrowdPosition is private and called from OnCrowdPositionSpawned.
+    [HarmonyPatch(typeof(CrowdManager), "RegisterCrowdPosition")]
     public static class CrowdManagerRegisterCrowdPosition
     {
         [HarmonyPostfix]
@@ -349,6 +391,12 @@ public static class ArenaSwapper
         .GetField("crowdDensity",
             BindingFlags.Instance | BindingFlags.NonPublic);
 
+    // B1494 made Register/UnregisterCrowdPosition private.
+    static readonly MethodInfo _registerCrowdPositionMethod =
+        AccessTools.Method(typeof(CrowdManager), "RegisterCrowdPosition");
+    static readonly MethodInfo _unregisterCrowdPositionMethod =
+        AccessTools.Method(typeof(CrowdManager), "UnregisterCrowdPosition");
+
     public static void UpdateSpectators()
     {
         try
@@ -359,7 +407,15 @@ public static class ArenaSwapper
                 return;
             }
 
-            var crowdManager = CrowdManager.Instance;
+            if (_registerCrowdPositionMethod == null || _unregisterCrowdPositionMethod == null)
+            {
+                Plugin.LogError($"Could not locate CrowdManager Register/UnregisterCrowdPosition");
+                return;
+            }
+
+            var crowdManager = core.GameSingleton<CrowdManager>.Instance;
+            if (crowdManager == null)
+                return;
 
             // Update density
             _crowdDensityField.SetValue(crowdManager,
@@ -370,7 +426,7 @@ public static class ArenaSwapper
             CrowdPosition[] positions = Object.FindObjectsByType<CrowdPosition>(FindObjectsSortMode.None);
             foreach (var pos in positions)
             {
-                crowdManager.UnregisterCrowdPosition(pos);
+                _unregisterCrowdPositionMethod.Invoke(crowdManager, new object[] { pos });
             }
 
             // Then re-register if crowd is enabled (density filtering happens in RegisterCrowdPosition)
@@ -378,7 +434,7 @@ public static class ArenaSwapper
             {
                 foreach (var pos in positions)
                 {
-                    crowdManager.RegisterCrowdPosition(pos);
+                    _registerCrowdPositionMethod.Invoke(crowdManager, new object[] { pos });
                 }
             }
 
@@ -502,7 +558,7 @@ public static class ArenaSwapper
         }
     }
 
-    [HarmonyPatch(typeof(Scoreboard), nameof(Scoreboard.TurnOn))]
+    [HarmonyPatch(typeof(Scoreboard), "TurnOn")]
     public static class ScoreboardTurnOnPatch
     {
         [HarmonyPrefix]
@@ -517,7 +573,7 @@ public static class ArenaSwapper
         }
     }
 
-    [HarmonyPatch(typeof(Scoreboard), nameof(Scoreboard.TurnOff))]
+    [HarmonyPatch(typeof(Scoreboard), "TurnOff")]
     public static class ScoreboardTurnOffPatch
     {
         [HarmonyPrefix]

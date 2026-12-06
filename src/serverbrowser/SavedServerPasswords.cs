@@ -1,39 +1,36 @@
 // Remember server passwords across sessions.
 //
-// Vanilla flow (decompiled from ConnectionManagerController and
-// UIPopupManagerController):
-//   1) Client_StartClient(ip, port, password) — password may be empty.
+// Vanilla flow (b1494, ConnectionManager + ReconnectionCoordinator +
+// UIPopups):
+//   1) ServerJoinRequested(ip, port, password) — password may be empty.
+//      ConnectionManager.Client_StartClient starts the join.
 //   2) Server rejects with ConnectionRejectionCode.MissingPassword or
-//      InvalidPassword. HandleConnectionRejection sets ReconnectionState
-//      to (phase: AwaitingPassword, password: null) and triggers
-//      Event_OnConnectionRejected.
-//   3) UIPopupManagerController.Event_OnReconnectionStateChanged sees
-//      phase=AwaitingPassword + password=null and shows the
-//      "PASSWORD REQUIRED" popup (PopupMissingPasswordContent).
-//   4) User types a password; the popup writes it back into
-//      ReconnectionState.Password; ConnectionManagerController.
-//      Event_OnReconnectionStateChanged sees the password change and
-//      calls Client_StartClient(ip, port, typedPassword).
+//      InvalidPassword. ConnectionManager stores the attempt in its private
+//      lastConnection and raises ConnectionRejected.
+//   3) ReconnectionCoordinator sets ReconnectionState to AwaitingPassword and
+//      raises ReconnectionPasswordRequired; UIPopups shows the "PASSWORD
+//      REQUIRED" popup (PopupMissingPasswordContent).
+//   4) User types a password; OK raises ReconnectWithPasswordRequested.
+//      The coordinator ends the flow (ReconnectionEnded hides the popup) and
+//      raises ReconnectRequested, which restarts the client against
+//      lastConnection with the typed password.
 //
 // What we add:
-//   * After HandleConnectionRejection fires its Event_OnConnectionRejected,
-//     if we have a saved password for ConnectionState.LastConnection's
-//     ip:port AND we haven't already tried it this top-level join attempt,
-//     write it into ReconnectionState.Password ourselves and hide the
-//     popup that just appeared. The reconnect listener picks the password
-//     change up and retries — the popup flashes briefly but the user is
-//     never asked to type.
-//   * On Event_OnClientConnected we save (or overwrite) the password the
-//     server just accepted, keyed by ip:port — unless the user opted out
-//     by unchecking the Remember box on the popup.
+//   * On ConnectionRejected, if we have a saved password for the last
+//     connection's ip:port AND we haven't already tried it this top-level
+//     join attempt, raise ReconnectWithPasswordRequested with it ourselves
+//     (one frame later, once the coordinator is in AwaitingPassword). The
+//     popup flashes briefly but the user is never asked to type.
+//   * On ClientConnected we save (or overwrite) the password the server just
+//     accepted, keyed by ip:port — unless the user opted out by unchecking
+//     the Remember box on the popup.
 //   * If the auto-filled password is rejected (InvalidPassword), the
 //     per-attempt flag prevents a loop: we let the popup stay up and the
 //     user type the new password. On success we overwrite the saved entry.
 //
-// Per-attempt state is cleared on the user-initiated join events
-// (Event_OnMainMenuClickJoinServer / Event_OnServerBrowserClickEndPoint /
-// Event_OnMatchmakingMatchingClickConnect) so each fresh click gets a
-// fresh auto-fill chance.
+// Per-attempt state is cleared on ServerJoinRequested (every join: main
+// menu, server browser, direct connect) and MatchJoinRequested, so each
+// fresh click gets a fresh auto-fill chance.
 //
 // Storage: profile JSON, plaintext, keyed by "ip:port". Same threat model
 // as every other locally-saved password.
@@ -76,11 +73,10 @@ internal static class SavedServerPasswords
     {
         try
         {
-            EventManager.AddEventListener("Event_OnMainMenuClickJoinServer", OnUserInitiatedJoin);
-            EventManager.AddEventListener("Event_OnServerBrowserClickEndPoint", OnUserInitiatedJoin);
-            EventManager.AddEventListener("Event_OnMatchmakingMatchingClickConnect", OnUserInitiatedJoin);
-            EventManager.AddEventListener("Event_OnConnectionRejected", OnConnectionRejected);
-            EventManager.AddEventListener("Event_OnClientConnected", OnClientConnected);
+            EventManager.Subscribe<ServerJoinRequested>(OnServerJoinRequested);
+            EventManager.Subscribe<MatchJoinRequested>(OnMatchJoinRequested);
+            EventManager.Subscribe<ConnectionRejected>(OnConnectionRejected);
+            EventManager.Subscribe<ClientConnected>(OnClientConnected);
         }
         catch (Exception e) { Debug.LogWarning("[QoL] SavedServerPasswords init failed: " + e.Message); }
     }
@@ -89,20 +85,37 @@ internal static class SavedServerPasswords
     {
         try
         {
-            EventManager.RemoveEventListener("Event_OnMainMenuClickJoinServer", OnUserInitiatedJoin);
-            EventManager.RemoveEventListener("Event_OnServerBrowserClickEndPoint", OnUserInitiatedJoin);
-            EventManager.RemoveEventListener("Event_OnMatchmakingMatchingClickConnect", OnUserInitiatedJoin);
-            EventManager.RemoveEventListener("Event_OnConnectionRejected", OnConnectionRejected);
-            EventManager.RemoveEventListener("Event_OnClientConnected", OnClientConnected);
+            EventManager.Unsubscribe<ServerJoinRequested>(OnServerJoinRequested);
+            EventManager.Unsubscribe<MatchJoinRequested>(OnMatchJoinRequested);
+            EventManager.Unsubscribe<ConnectionRejected>(OnConnectionRejected);
+            EventManager.Unsubscribe<ClientConnected>(OnClientConnected);
         }
         catch { }
     }
 
     // ──────────────────────────────── helpers ─────────────────────────────
 
+    // ConnectionState.LastConnection is gone in b1494. ConnectionManager keeps
+    // the attempt that was just rejected / dropped in its private
+    // lastConnection (set right before ConnectionRejected is raised) and
+    // reconnects against it on ReconnectRequested.
+    private static readonly System.Reflection.FieldInfo _lastConnectionField =
+        AccessTools.Field(typeof(ConnectionManager), "lastConnection");
+
+    internal static Connection GetLastConnection()
+    {
+        try
+        {
+            var cm = GameSingleton<ConnectionManager>.Instance;
+            if (cm == null || _lastConnectionField == null) return null;
+            return _lastConnectionField.GetValue(cm) as Connection;
+        }
+        catch { return null; }
+    }
+
     private static string KeyForLastConnection()
     {
-        var ep = GlobalStateManager.ConnectionState.LastConnection?.EndPoint;
+        var ep = GetLastConnection()?.EndPoint;
         return ep == null ? null : ep.ipAddress + ":" + ep.port;
     }
 
@@ -170,7 +183,11 @@ internal static class SavedServerPasswords
 
     // ───────────────────────────── event handlers ─────────────────────────
 
-    private static void OnUserInitiatedJoin(Dictionary<string, object> _)
+    private static void OnServerJoinRequested(ServerJoinRequested _) => OnUserInitiatedJoin();
+
+    private static void OnMatchJoinRequested(MatchJoinRequested _) => OnUserInitiatedJoin();
+
+    private static void OnUserInitiatedJoin()
     {
         // Every user-initiated join is a fresh top-level attempt — reset
         // the per-attempt state so the auto-fill gets a chance again.
@@ -178,12 +195,18 @@ internal static class SavedServerPasswords
         _rememberFor.Clear();
     }
 
-    private static void OnConnectionRejected(Dictionary<string, object> message)
+    // The most recent rejection, for the popup's "Incorrect password" line.
+    // ConnectionState no longer carries it in b1494.
+    private static ConnectionRejectionCode? _lastRejectionCode;
+
+    private static void OnConnectionRejected(ConnectionRejected message)
     {
+        _lastRejectionCode = message.ConnectionRejection?.code;
         if (!Enabled) return;
         try
         {
-            var rejection = (ConnectionRejection)message["connectionRejection"];
+            var rejection = message.ConnectionRejection;
+            if (rejection == null) return;
 
             if (rejection.code != ConnectionRejectionCode.MissingPassword
                 && rejection.code != ConnectionRejectionCode.InvalidPassword) return;
@@ -212,24 +235,28 @@ internal static class SavedServerPasswords
 
             _alreadyTriedSavedFor.Add(key);
 
-            // Trigger the vanilla retry path by setting the password.
-            // ConnectionManagerController.Event_OnReconnectionStateChanged
-            // detects the change and calls Client_StartClient with it.
-            GlobalStateManager.SetReconnectionState(new Dictionary<string, object>
+            // Take the vanilla retry path with the saved password: the same
+            // request the popup's OK raises. ReconnectionCoordinator ends the
+            // password flow (ReconnectionEnded hides the popup) and raises
+            // ReconnectRequested, which restarts the client against
+            // lastConnection with this password. Deferred a frame: we may run
+            // before the coordinator in this same ConnectionRejected dispatch
+            // (it ignores the request until it is in AwaitingPassword), and
+            // ConnectionManager is still unwinding its client-stop handling.
+            MainThread.Run(() =>
             {
-                { "password", saved }
+                try
+                {
+                    if (GlobalStateManager.ReconnectionState.Phase != ReconnectionPhase.AwaitingPassword) return;
+                    EventManager.Trigger(new ReconnectWithPasswordRequested(saved));
+                }
+                catch (Exception e) { Debug.LogWarning("[QoL] SavedServerPasswords auto-fill retry failed: " + e.Message); }
             });
-
-            // The popup was already shown by UIPopupManagerController
-            // earlier in this synchronous event chain — pull it down so
-            // the flash is minimal.
-            var ui = MonoBehaviourSingleton<UIManager>.Instance;
-            ui?.PopupManager?.HidePopup("missingPassword");
         }
         catch (Exception e) { Debug.LogWarning("[QoL] SavedServerPasswords auto-fill failed: " + e.Message); }
     }
 
-    private static void OnClientConnected(Dictionary<string, object> _)
+    private static void OnClientConnected(ClientConnected _)
     {
         if (!Enabled) return;
         try
@@ -289,36 +316,38 @@ internal static class SavedServerPasswords
                 string key = KeyForLastConnection();
                 bool alreadySaved = HasSaved(key);
 
-                // Read the current rejection straight off GlobalStateManager
-                // rather than a cached value: vanilla's HandleConnectionRejection
-                // updates ConnectionState.ConnectionRejection BEFORE it triggers
-                // the AwaitingPassword reconnection state change that brought us
-                // here, so this field always reflects the rejection that caused
-                // *this* popup. (The Event_OnConnectionRejected listener fires
-                // later in the same chain — too late to drive the popup UI.)
-                var rejection = GlobalStateManager.ConnectionState.ConnectionRejection;
-                if (rejection != null && rejection.code == ConnectionRejectionCode.InvalidPassword)
-                {
-                    var err = new Label("Incorrect password — please try again.");
-                    err.style.color = new Color(1f, 0.45f, 0.45f);
-                    err.style.unityFontStyleAndWeight = FontStyle.Bold;
-                    err.style.fontSize = 13;
-                    err.style.marginTop = 6;
-                    err.style.marginBottom = 6;
-                    err.style.whiteSpace = WhiteSpace.Normal;
+                // The popup is built inside the ConnectionRejected dispatch
+                // (ReconnectionCoordinator -> ReconnectionPasswordRequired ->
+                // UIPopups), possibly before our own ConnectionRejected
+                // listener has recorded the code. ConnectionState no longer
+                // carries the rejection, so add the error line a frame later,
+                // once _lastRejectionCode reflects the rejection behind *this*
+                // popup.
+                var err = new Label("Incorrect password — please try again.");
+                err.style.color = new Color(1f, 0.45f, 0.45f);
+                err.style.unityFontStyleAndWeight = FontStyle.Bold;
+                err.style.fontSize = 13;
+                err.style.marginTop = 6;
+                err.style.marginBottom = 6;
+                err.style.whiteSpace = WhiteSpace.Normal;
+                err.style.display = DisplayStyle.None;
 
-                    // Place above the password field if possible.
-                    var pwdField = root.Q<VisualElement>("PasswordTextField");
-                    if (pwdField != null && pwdField.parent != null)
-                    {
-                        int idx = pwdField.parent.IndexOf(pwdField);
-                        pwdField.parent.Insert(idx, err);
-                    }
-                    else
-                    {
-                        root.Insert(0, err);
-                    }
+                // Place above the password field if possible.
+                var pwdField = root.Q<VisualElement>("PasswordTextField");
+                if (pwdField != null && pwdField.parent != null)
+                {
+                    int idx = pwdField.parent.IndexOf(pwdField);
+                    pwdField.parent.Insert(idx, err);
                 }
+                else
+                {
+                    root.Insert(0, err);
+                }
+                err.schedule.Execute(() =>
+                {
+                    if (_lastRejectionCode == ConnectionRejectionCode.InvalidPassword)
+                        err.style.display = DisplayStyle.Flex;
+                });
 
                 // Remember checkbox. Lower the label font size below the
                 // popup body default — the inner "unity-toggle__label" is

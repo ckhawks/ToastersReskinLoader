@@ -1,25 +1,20 @@
 // Per-server suppression of the vanilla "MODS REQUIRED" popup.
 //
-// Vanilla flow (decompiled from UIPopupManagerController and the OK-click
-// handler in ConnectionManagerController):
-//   * Event_OnReconnectionStateChanged sees Phase=AwaitingMods +
-//     ClientRequiredModIds changed + PendingModIds.Length == 0, and calls
-//     UIPopupManager.ShowPopup("missingMods", "MODS REQUIRED", ...).
-//   * Clicking OK on the popup runs the load-bearing step:
-//         missing-readiness = ClientRequiredModIds \ ReadyMods
-//         missing-enabling  = ClientRequiredModIds \ missing-readiness \ EnabledMods
-//         GlobalStateManager.SetReconnectionState({ pendingReadinessModIds,
-//                                                   pendingEnablingModIds })
-//     This kicks off the mod download/enable state machine. Without OK,
-//     the connection is stuck — which is why a naive "skip ShowPopup"
-//     breaks joins.
+// Vanilla flow (b1494, decompiled from UIPopups and ReconnectionCoordinator):
+//   * ConnectionRejected(MissingMods) moves ReconnectionState to AwaitingMods
+//     and raises ReconnectionModsRequired(ModIds); UIPopups.OnReconnectionModsRequired
+//     then calls the private ShowPopup("missingMods", "MODS REQUIRED", ...).
+//   * Clicking OK on the popup raises MissingModsInstallRequested, which
+//     ReconnectionCoordinator turns into the subscribe/enable state machine
+//     (pending readiness / pending enabling mod ids). Without OK the
+//     connection is stuck, which is why a naive "skip ShowPopup" breaks joins.
 //
 // What we add:
-//   * Per-server (ip:port + fingerprint of ClientRequiredModIds) memory
+//   * Per-server (ip:port + fingerprint of the required mod ids) memory
 //     of "yes, the user accepted these mods last time".
 //   * When the popup would fire for a known (server, mods) pair, we
-//     short-circuit ShowPopup AND emulate the OK-click logic directly
-//     so the reconnect flow keeps moving with no UI prompt.
+//     skip it AND raise MissingModsInstallRequested ourselves so the
+//     reconnect flow keeps moving with no UI prompt.
 //   * A "Don't show this popup again for this server" toggle injected
 //     into the popup body so the user can opt in per-server.
 //   * Any change to the server's required mod set invalidates the
@@ -85,11 +80,22 @@ internal static class MissingModsPopupSuppression
     {
         try
         {
-            var ep = GlobalStateManager.ConnectionState.LastConnection?.EndPoint;
+            // The popup fires after the rejection, when ConnectionManager.MarkDisconnected has
+            // already cleared ConnectionState.Connection into its private lastConnection field.
+            var ep = GlobalStateManager.ConnectionState.Connection?.EndPoint;
+            if (ep == null && LastConnectionField != null)
+            {
+                var manager = GameSingleton<ConnectionManager>.Instance;
+                if (manager != null)
+                    ep = (LastConnectionField.GetValue(manager) as Connection)?.EndPoint;
+            }
             return ep == null ? null : ep.ipAddress + ":" + ep.port;
         }
         catch { return null; }
     }
+
+    private static readonly System.Reflection.FieldInfo LastConnectionField =
+        AccessTools.Field(typeof(ConnectionManager), "lastConnection");
 
     // Sorted + comma-joined so order-of-arrival doesn't matter and the
     // value round-trips cleanly through the JSON config.
@@ -134,41 +140,33 @@ internal static class MissingModsPopupSuppression
         if (store.Remove(key)) Settings.Save();
     }
 
-    // Emulates the OK-click branch of UIPopupManagerController.Event_OnPopupClickOk
-    // for the "missingMods" popup. This is the call that actually starts
-    // the mod download/enable flow — skipping the popup without doing
-    // this leaves the reconnect state machine stuck in AwaitingMods.
-    private static void EmulateOkClick(string[] requiredModIds)
+    // Does what the popup's OK button does (UIPopups.OnPopupClickOk for "missingMods"):
+    // raise MissingModsInstallRequested. ReconnectionCoordinator handles it and starts the
+    // mod download/enable flow; skipping the popup without this leaves the reconnect
+    // state machine stuck in AwaitingMods.
+    private static void EmulateOkClick()
     {
         try
         {
             if (GlobalStateManager.ReconnectionState.Phase != ReconnectionPhase.AwaitingMods) return;
-            var enabled = ModManager.EnabledMods.Select(m => m.Id).ToArray();
-            var ready   = ModManager.ReadyMods.Select(m => m.Id).ToArray();
-            var pendingReadiness = requiredModIds.Except(ready).ToArray();
-            var pendingEnabling  = requiredModIds.Except(pendingReadiness).Except(enabled).ToArray();
-            GlobalStateManager.SetReconnectionState(new Dictionary<string, object>
-            {
-                { "pendingReadinessModIds", pendingReadiness },
-                { "pendingEnablingModIds", pendingEnabling },
-            });
+            EventManager.Trigger<MissingModsInstallRequested>();
         }
         catch (Exception e) { Debug.LogWarning("[QoL] MissingMods OK-emulation failed: " + e.Message); }
     }
 
     // ─────────────────────────── patches ──────────────────────────────────
 
-    [HarmonyPatch(typeof(UIPopupManager), nameof(UIPopupManager.ShowPopup))]
+    // UIPopups.OnReconnectionModsRequired is the only caller of ShowPopup(PopupName, ...).
+    [HarmonyPatch(typeof(UIPopups), "OnReconnectionModsRequired")]
     private static class ShowPopup_AutoConfirm_Prefix
     {
-        private static bool Prefix(string name)
+        private static bool Prefix(ReconnectionModsRequired message)
         {
-            if (name != PopupName) return true;
             try
             {
-                var required = GlobalStateManager.ReconnectionState.ClientRequiredModIds;
+                var required = message.ModIds;
                 if (!IsTrustedForCurrentServer(required)) return true;
-                EmulateOkClick(required);
+                EmulateOkClick();
                 return false;
             }
             catch (Exception e)

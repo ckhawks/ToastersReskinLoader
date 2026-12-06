@@ -8,16 +8,18 @@ namespace ToasterReskinLoader.emotes;
 
 // Quick chat entries can be ":name:" codes (e.g. Quick Chat Plus slots bound to emotes).
 // They are sent as the local player, so the menu shows them the way they'll arrive.
+//
+// b1494 renders the menu declaratively: UIChat.RenderQuickChat reconciles one row per entry of
+// ChatRegistry.OpenQuickChats and UpdateQuickChatRow rewrites each row's text on every render,
+// so the rows are formatted after each update rather than once when the menu opens.
 public static class EmoteQuickChatMenu
 {
     static readonly Regex spriteIdPattern = new Regex(@"name=""e(\d+)""", RegexOptions.Compiled);
 
-    static readonly AccessTools.FieldRef<UIChat, VisualElement> quickChatMessages =
-        AccessTools.FieldRefAccess<UIChat, VisualElement>("quickChatMessages");
+    // Rows of the open menu: the text element and its unformatted text.
+    static readonly List<(TextElement label, string raw)> rows = new List<(TextElement, string)>();
 
-    // Rows of the open menu: the label and its unformatted text.
-    static readonly List<(Label label, string raw)> rows = new List<(Label, string)>();
-    static UIChat openChat;
+    static bool MenuOpen => ChatRegistry.OpenQuickChatCategory != null;
 
     static readonly EmoteFormatOptions menuOptions = new EmoteFormatOptions();
 
@@ -30,29 +32,35 @@ public static class EmoteQuickChatMenu
     {
         EmoteFeed.SetsChanged -= OnSetsChanged;
         rows.Clear();
-        openChat = null;
     }
 
-    internal static void OnShown(UIChat chat)
+    // Called after vanilla wrote the row's plain text.
+    internal static void OnRowUpdated(VisualElement row)
     {
-        rows.Clear();
-        openChat = chat;
-        VisualElement messages = quickChatMessages(chat);
-        if (messages == null)
+        rows.RemoveAll(r => r.label.panel == null);
+        TextElement label = row?.Q<TextElement>();
+        if (label == null)
         {
             return;
         }
-        foreach (Label label in messages.Query<Label>().ToList())
+        rows.RemoveAll(r => r.label == label);
+        if (label.text == null || label.text.IndexOf(':') < 0)
         {
-            if (label.text != null && label.text.IndexOf(':') >= 0)
-            {
-                rows.Add((label, label.text));
-            }
+            return;
         }
-        Render();
+        rows.Add((label, label.text));
+        Render(label, label.text);
     }
 
-    static void Render()
+    static void RenderAll()
+    {
+        foreach (var (label, raw) in rows)
+        {
+            Render(label, raw);
+        }
+    }
+
+    static void Render(TextElement label, string raw)
     {
         EmoteFeed feed = EmoteFeed.Instance;
         EmoteAtlas atlas = EmoteRuntime.Atlas;
@@ -65,28 +73,25 @@ public static class EmoteQuickChatMenu
         menuOptions.Render = EmoteRuntime.Enabled;
         menuOptions.WhenHidden = HiddenEmoteMode.ShowName;
         menuOptions.Jumbo = false;
-        foreach (var (label, raw) in rows)
+        label.text = ChatEmoteFormatter.Format(raw, name =>
         {
-            label.text = ChatEmoteFormatter.Format(raw, name =>
-            {
-                EmoteSlot slot = feed.Resolve(feed.LocalSteamId, name);
-                return slot == null ? null : atlas.Tag(slot);
-            }, menuOptions);
-        }
+            EmoteSlot slot = feed.Resolve(feed.LocalSteamId, name);
+            return slot == null ? null : atlas.Tag(slot);
+        }, menuOptions);
     }
 
     static void OnSetsChanged(ICollection<string> steamIds)
     {
-        if (rows.Count > 0 && openChat != null && openChat.IsQuickChatVisible)
+        if (rows.Count > 0 && MenuOpen)
         {
-            Render();
+            RenderAll();
         }
     }
 
     // Emotes in the open menu keep animating.
     public static void CollectVisible(HashSet<string> ids)
     {
-        if (openChat == null || !openChat.IsQuickChatVisible)
+        if (!MenuOpen)
         {
             return;
         }
@@ -104,16 +109,17 @@ public static class EmoteQuickChatMenu
     }
 }
 
-[HarmonyPatch(typeof(UIChat), nameof(UIChat.ShowQuickChat))]
+// b1235 patched UIChat.ShowQuickChat; b1494 writes each row in UpdateQuickChatRow.
+[HarmonyPatch(typeof(UIChat), "UpdateQuickChatRow")]
 [HarmonyPriority(Priority.Last)]
 public static class QuickChatShowPatch
 {
     [HarmonyPostfix]
-    public static void Postfix(UIChat __instance)
+    public static void Postfix(VisualElement row)
     {
         try
         {
-            EmoteQuickChatMenu.OnShown(__instance);
+            EmoteQuickChatMenu.OnRowUpdated(row);
         }
         catch (Exception e)
         {

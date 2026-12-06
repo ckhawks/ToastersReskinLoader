@@ -1,32 +1,13 @@
-using System;
-using HarmonyLib;
-
 namespace ToasterReskinLoader;
 
-// Vanilla bug (b323): UIManager.ShowPhaseViews() calls HideAllViews() on every
-// phase transition, then only re-Shows a hard-coded subset (Chat, GameState,
-// Announcements). Usernames isn't in that subset, so it stays hidden until
-// the user toggles "Show Player Usernames" off and on. This postfix re-shows it
-// whenever the setting is enabled.
+// Vanilla bug (b323): UIManager.ShowPhaseViews() called HideAllViews() on every
+// phase transition, then only re-Showed a hard-coded subset (Chat, GameState,
+// Announcements). Usernames wasn't in that subset, so it stayed hidden until
+// the user toggled "Show Player Usernames" off and on. A postfix re-showed it.
+//
+// b1494: ShowPhaseViews is gone. UIUsernames decides its own visibility every
+// frame (UIPhase.Playing && SettingsManager.ShowPlayerUsernames), so the bug
+// cannot happen and there is nothing left to patch.
 public static class PatchUsernamesInit
 {
-    [HarmonyPatch(typeof(UIManager), "ShowPhaseViews")]
-    class PatchShowPhaseViews
-    {
-        [HarmonyPostfix]
-        static void Postfix(UIManager __instance)
-        {
-            try
-            {
-                if (!SettingsManager.ShowPlayerUsernames) return;
-                if (__instance?.Usernames == null) return;
-
-                __instance.Usernames.Show();
-            }
-            catch (Exception e)
-            {
-                Plugin.LogError($"PatchUsernamesInit failed: {e}");
-            }
-        }
-    }
 }

@@ -129,8 +129,8 @@ public static class FrameProfilerPatches
         stats[(int)TrackedSystem.SyncObjectGather]        = new SystemStats { Name = "SyncObjMgr.GatherData" };
         stats[(int)TrackedSystem.ReplayRecorderTick]      = new SystemStats { Name = "ReplayRecorder.Server_Tick" };
         stats[(int)TrackedSystem.EventManagerTrigger]     = new SystemStats { Name = "EventManager.TriggerEvent" };
-        stats[(int)TrackedSystem.PlayerManagerGetPlayers] = new SystemStats { Name = "PlayerManager.GetPlayers" };
-        stats[(int)TrackedSystem.PuckManagerGetPucks]     = new SystemStats { Name = "PuckManager.GetPucks" };
+        stats[(int)TrackedSystem.PlayerManagerGetPlayers] = new SystemStats { Name = "PlayerRegistry.GetPlayers" };
+        stats[(int)TrackedSystem.PuckManagerGetPucks]     = new SystemStats { Name = "PuckRegistry.GetPucks" };
     }
 
     public static void ApplyPatches(Harmony harmony)
@@ -152,9 +152,15 @@ public static class FrameProfilerPatches
             // label, which is worse than a missing row in a profiler.
             ("SyncObjMgr.Server_GatherSynchronizedObjectData", typeof(SynchronizedObjectManager),  "Server_GatherSynchronizedObjectData", typeof(Patch_SyncObjectGather)),
             ("ReplayRecorder.Server_Tick",                     typeof(ReplayRecorder),             "Server_Tick",                       typeof(Patch_ReplayRecorderTick)),
+            // B1494 replaced the string bus (TriggerEvent(string, Dictionary)) with the
+            // generic EventManager.Trigger<T>, one instantiation per event struct, which
+            // Harmony can't patch as a whole. Left pointing at the old name so it SKIPs
+            // like the Gather row; Patch_EventManagerTrigger also expects its eventName arg.
             ("EventManager.TriggerEvent",                      typeof(EventManager),               "TriggerEvent",                      typeof(Patch_EventManagerTrigger)),
-            ("PlayerManager.GetPlayers",                       typeof(PlayerManager),              "GetPlayers",                        typeof(Patch_PlayerManagerGetPlayers)),
-            ("PuckManager.GetPucks",                           typeof(PuckManager),                "GetPucks",                          typeof(Patch_PuckManagerGetPucks)),
+            // B1494 moved the lookups off the PlayerManager / PuckManager singletons onto
+            // the static registries.
+            ("PlayerRegistry.GetPlayers",                      typeof(PlayerRegistry),             "GetPlayers",                        typeof(Patch_PlayerManagerGetPlayers)),
+            ("PuckRegistry.GetPucks",                          typeof(PuckRegistry),               "GetPucks",                          typeof(Patch_PuckManagerGetPucks)),
         };
 
         int succeeded = 0;
@@ -225,7 +231,7 @@ public static class FrameProfilerPatches
             string name = stats[(int)system].Name;
             string msg = $"[Profiler] {name} - {elapsedMs:F0}ms / {FormatBytes(allocBytes)}";
             Plugin.Log($"[FrameProfiler][SPIKE ALERT] {msg}");
-            try { MonoBehaviourSingleton<UIManager>.Instance.ToastManager.ShowToast("tfp_spike", msg, 4f); } catch { }
+            try { ToasterReskinLoader.ui.UITools.ShowToast("tfp_spike", msg, ToastTone.Warning, 4f); } catch { }
         }
 
         CheckPeriodicReport();
@@ -456,7 +462,7 @@ public static class FrameProfilerPatches
                 lastSpikeToastTime = Time.unscaledTime;
                 string msg = $"[Profiler] {eventName} - {ms:F0}ms / {FormatBytes(alloc)}";
                 Plugin.Log($"[FrameProfiler][SPIKE ALERT] {msg}");
-                try { MonoBehaviourSingleton<UIManager>.Instance.ToastManager.ShowToast("tfp_spike", msg, 4f); } catch { }
+                try { ToasterReskinLoader.ui.UITools.ShowToast("tfp_spike", msg, ToastTone.Warning, 4f); } catch { }
             }
 
             CheckPeriodicReport();

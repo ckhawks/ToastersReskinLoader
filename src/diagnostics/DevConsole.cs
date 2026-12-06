@@ -209,8 +209,9 @@ public sealed class DevConsole : MonoBehaviour
     {
         try
         {
-            var ui = MonoBehaviourSingleton<UIManager>.Instance;
-            if (ui != null && ui.Chat != null && ui.Chat.IsFocused) return true;
+            var ui = GameSingleton<UIManager>.Instance;
+            var chat = ui != null ? ui.GetComponent<UIChat>() : null;
+            if (chat != null && chat.IsFocused) return true;
         }
         catch { }
         var es = UnityEngine.EventSystems.EventSystem.current;
@@ -290,10 +291,17 @@ public sealed class DevConsole : MonoBehaviour
     // ---- UI build -----------------------------------------------------
     private void EnsureUI()
     {
-        if (_panel != null) return;
+        // b1494 swaps UIManager.RootVisualElement on every UI reload; a panel built on the
+        // old root is orphaned, so rebuild it on the current one.
+        var ui = GameSingleton<UIManager>.Instance;
+        var currentRoot = ui != null ? ui.RootVisualElement : null;
+        if (_panel != null)
+        {
+            if (_root == currentRoot) return;
+            DetachUI();
+        }
 
-        var ui = MonoBehaviourSingleton<UIManager>.Instance;
-        _root = ui?.UIDocument?.rootVisualElement;
+        _root = currentRoot;
         if (_root == null) return;
 
         var cfg = Settings.Current;
@@ -862,16 +870,14 @@ public sealed class DevConsole : MonoBehaviour
     {
         try
         {
-            var pm = UnityEngine.Object.FindFirstObjectByType<PlayerManager>();
-            if (pm == null) { Print("PlayerManager not in scene."); return; }
-            var local = pm.GetLocalPlayer();
-            var players = pm.GetPlayers();
+            var local = PlayerRegistry.LocalPlayer;
+            var players = PlayerRegistry.GetPlayers();
             Print($"Players ({players.Count}):");
             foreach (var p in players)
             {
                 if (p == null) continue;
                 string mark = (local != null && p == local) ? " (you)" : "";
-                Print($"  {p.Username.Value} — Team={p.Team} Role={p.Role}{mark}");
+                Print($"  {p.Username} — Team={p.Team} Role={p.Role}{mark}");
             }
         }
         catch (Exception e) { Print("players failed: " + e.Message, LogType.Error); }
@@ -914,16 +920,16 @@ public sealed class DevConsole : MonoBehaviour
         throw new InvalidCastException($"unsupported type {t.Name}");
     }
 
-    // Send-from-console / send-from-mod chat entry. Goes through the b310+
-    // ChatManager path; falls back silently if it isn't reachable.
+    // Send-from-console / send-from-mod chat entry. b1494 made
+    // ChatManager.Client_SendChatMessage private; the chat input now raises
+    // ChatMessageSendRequested, which ChatManager handles. No-op without a ChatManager.
     // (Moved here from the old SettingsRunner — DevConsole is the only caller.)
     public static void SendChatMessage(string message)
     {
         if (string.IsNullOrEmpty(message)) return;
         try
         {
-            var chatMgr = NetworkBehaviourSingleton<ChatManager>.Instance;
-            if (chatMgr != null) chatMgr.Client_SendChatMessage(message, false, false);
+            EventManager.Trigger(new ChatMessageSendRequested(message, false));
         }
         catch (Exception e) { Debug.LogError("[QoL] SendChatMessage failed: " + e); }
     }

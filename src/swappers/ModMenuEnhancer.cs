@@ -24,48 +24,47 @@ namespace ToasterReskinLoader.swappers
         private static bool batchCheckInProgress;
         private static readonly FieldInfo _modsListField = typeof(UIMods)
             .GetField("modsList", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly FieldInfo _modTemplateMapField = typeof(UIMods)
-            .GetField("modTemplateContainerMap", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly FieldInfo _pluginTemplateMapField = typeof(UIMods)
-            .GetField("pluginTemplateContainerMap", BindingFlags.Instance | BindingFlags.NonPublic);
+        // b1494: rows live in two KeyedElementLists (Mod / Plugin key -> row root) instead of
+        // the old modTemplateContainerMap / pluginTemplateContainerMap dictionaries.
+        private static readonly FieldInfo _modRowsField = typeof(UIMods)
+            .GetField("modRows", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo _pluginRowsField = typeof(UIMods)
+            .GetField("pluginRows", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo _modsField = typeof(UIMods)
             .GetField("mods", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private static bool eventsRegistered;
 
+        // The old "failed to load" toasts for ModEnableFailed / PluginEnableFailed are gone:
+        // b1494's UIToasts raises its own error toast for both, so ours would duplicate it.
         public static void RegisterEvents()
         {
             if (eventsRegistered) return;
             eventsRegistered = true;
 
-            EventManager.AddEventListener("Event_OnModEnableFailed",
-                new Action<Dictionary<string, object>>(OnModEnableFailed));
-            EventManager.AddEventListener("Event_OnPluginEnableFailed",
-                new Action<Dictionary<string, object>>(OnPluginEnableFailed));
+            EventManager.Subscribe<UINavigationChanged>(OnUINavigationChanged);
         }
 
-        private static void OnModEnableFailed(Dictionary<string, object> message)
+        // UIMods has no Show() any more; it becomes visible when the navigation screen is
+        // Mods. Its rows are only built in the Render() that follows, so the per-open reset
+        // waits for the UIMods.Render postfix.
+        private static void OnUINavigationChanged(UINavigationChanged message)
         {
-            var mod = (Mod)message["mod"];
-            string name = mod.SteamWorkshopItem?.Details?.Title ?? mod.Id ?? "Unknown mod";
-            MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                "Mod Error", $"{name} failed to load!", 5f);
+            if (message.NewUINavigation.Screen == UIScreen.Mods
+                && message.OldUINavigation.Screen != UIScreen.Mods)
+                pendingShow = true;
         }
 
-        private static void OnPluginEnableFailed(Dictionary<string, object> message)
-        {
-            var plugin = (global::Plugin)message["plugin"];
-            string name = plugin.Id ?? "Unknown plugin";
-            MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                "Plugin Error", $"{name} failed to load!", 5f);
-        }
+        private static bool pendingShow;
 
         private static TextField searchField;
         private static string activeFilter = "enabled"; // "enabled", "all", "plugins", "resourcepacks"
         // "alpha" | "downloads" | "ratio"
         private static string sortMode = "alpha";
         private static UIMods currentUIMods;
-        private static bool controlsInjected;
+        // The Mods window our controls were injected into. A UI reload rebuilds the tree
+        // (UIMods.Initialize runs again), so re-inject whenever this no longer matches.
+        private static VisualElement injectedInto;
 
         private static Button enabledTab, allTab, pluginsTab, resourceTab;
         private static Button sortButton;
@@ -116,7 +115,9 @@ namespace ToasterReskinLoader.swappers
         {
             if (entry is not Mod m) return false;
             if (IsResourcePack(m.Path)) return false;
-            var dll = FindTopLevelDll(m.Path);
+            // b1494 loads the DLL from the versioned content folder (B<version>) when the
+            // mod ships one, so check that one rather than whatever sits at the root.
+            var dll = FindTopLevelDll(m.ContentPath ?? m.Path);
             if (dll == null) return false;
             if (outdatedDllCache.TryGetValue(dll, out var hit)) return hit;
             try
@@ -364,17 +365,19 @@ namespace ToasterReskinLoader.swappers
         private static void EnsureControlsInjected(UIMods instance)
         {
             currentUIMods = instance;
-            if (controlsInjected) return;
 
             var mods = _modsField?.GetValue(instance) as VisualElement;
             if (mods == null) return;
+            if (injectedInto == mods) return;
 
+            // "Mods" is a UI.Window now: it builds its own "Header" (TitleLabel + the
+            // CloseIconButtonContainer), then the UXML adds "Content" and "Footer".
             var header = mods.Q("Header");
             var content = mods.Q("Content");
             var scrollView = content?.Q<ScrollView>("ScrollView");
             if (header == null || content == null || scrollView == null) return;
 
-            controlsInjected = true;
+            injectedInto = mods;
             activeFilter = "enabled";
             sortMode = "alpha";
 
@@ -531,10 +534,9 @@ namespace ToasterReskinLoader.swappers
                 content.Insert(0, restartBanner);
 
             // ── Footer buttons — Open Logs and Open Config, on the left side ──
-            // The footer is the 3rd child of Mods (after Header and Content)
-            if (mods.childCount >= 3)
+            var footer = mods.Q("Footer");
+            if (footer != null)
             {
-                var footer = mods.ElementAt(2);
 
                 var footerLeft = new VisualElement();
                 footerLeft.style.flexDirection = FlexDirection.Row;
@@ -585,7 +587,7 @@ namespace ToasterReskinLoader.swappers
             batchStatusLabel = new Label("");
             batchStatusLabel.style.display = DisplayStyle.None;
 
-            var modsTitle = header.Q<Label>("Mods") ?? header.Q<Label>("Title") ?? header.Q<Label>();
+            var modsTitle = header.Q<Label>("TitleLabel") ?? header.Q<Label>();
             if (modsTitle != null && modsTitle.parent != null)
             {
                 int titleIdx = modsTitle.parent.IndexOf(modsTitle);
@@ -656,43 +658,86 @@ namespace ToasterReskinLoader.swappers
             return btn;
         }
 
-        // Aggregate both Mod and Plugin maps into allEntries
+        // Aggregate both Mod and Plugin rows into allEntries
         private static void SnapshotEntries(UIMods instance)
         {
             allEntries.Clear();
 
-            var modMap = _modTemplateMapField?.GetValue(instance) as System.Collections.IDictionary;
-            if (modMap != null)
+            if (_modRowsField?.GetValue(instance) is KeyedElementList<Mod> modRows)
             {
-                foreach (System.Collections.DictionaryEntry kvp in modMap)
+                foreach (var kvp in modRows.Rows)
                 {
-                    if (kvp.Value is VisualElement ve)
-                        allEntries.Add(new KeyValuePair<object, VisualElement>(kvp.Key, ve));
+                    if (kvp.Value != null)
+                        allEntries.Add(new KeyValuePair<object, VisualElement>(kvp.Key, kvp.Value));
                 }
             }
 
-            var pluginMap = _pluginTemplateMapField?.GetValue(instance) as System.Collections.IDictionary;
-            if (pluginMap != null)
+            if (_pluginRowsField?.GetValue(instance) is KeyedElementList<global::Plugin> pluginRows)
             {
-                foreach (System.Collections.DictionaryEntry kvp in pluginMap)
+                foreach (var kvp in pluginRows.Rows)
                 {
-                    if (kvp.Value is VisualElement ve)
-                        allEntries.Add(new KeyValuePair<object, VisualElement>(kvp.Key, ve));
+                    if (kvp.Value != null)
+                        allEntries.Add(new KeyValuePair<object, VisualElement>(kvp.Key, kvp.Value));
                 }
             }
         }
 
-        // ── Patch: Show — inject controls, snapshot entries, reset state ──
+        // True when UIMods' rows no longer match the last snapshot (a mod/plugin was added
+        // or removed while the menu is open).
+        private static bool RowsChangedSinceSnapshot(UIMods instance)
+        {
+            int count = 0;
+            var known = new HashSet<object>();
+            foreach (var kvp in allEntries) known.Add(kvp.Key);
 
-        [HarmonyPatch(typeof(UIMods), nameof(UIMods.Show))]
-        public static class UIModsShowPatch
+            if (_modRowsField?.GetValue(instance) is KeyedElementList<Mod> modRows)
+            {
+                foreach (var kvp in modRows.Rows)
+                {
+                    count++;
+                    if (!known.Contains(kvp.Key)) return true;
+                }
+            }
+            if (_pluginRowsField?.GetValue(instance) is KeyedElementList<global::Plugin> pluginRows)
+            {
+                foreach (var kvp in pluginRows.Rows)
+                {
+                    count++;
+                    if (!known.Contains(kvp.Key)) return true;
+                }
+            }
+            return count != allEntries.Count;
+        }
+
+        // ── Patch: Render — inject controls, snapshot entries, reset state ──
+        // b1494 replaced UIMods.Show with a declarative view. Render() reconciles the rows
+        // (calling UpdateModRow / UpdatePluginRow for each, which our row patches enhance), so
+        // the per-open work runs after the first Render following a navigation to Mods.
+
+        [HarmonyPatch(typeof(UIMods), "Render")]
+        public static class UIModsRenderPatch
         {
             [HarmonyPostfix]
-            public static void Postfix(UIMods __instance, bool __result)
+            public static void Postfix(UIMods __instance)
             {
-                ToasterReskinLoader.Plugin.Log($"[ModMenuEnhancer] Show postfix fired (result={__result})");
-                if (!__result) return;
                 if (!IsEnabled()) return;
+
+                var mods = _modsField?.GetValue(__instance) as VisualElement;
+                bool justShown = pendingShow || (mods != null && injectedInto != mods);
+                if (!justShown)
+                {
+                    // A row added/removed while open would otherwise sit outside the filter.
+                    if (currentUIMods == __instance && RowsChangedSinceSnapshot(__instance))
+                    {
+                        SnapshotEntries(__instance);
+                        UpdateCounts();
+                        ApplyFilters();
+                    }
+                    return;
+                }
+                pendingShow = false;
+
+                ToasterReskinLoader.Plugin.Log("[ModMenuEnhancer] Mods menu shown");
                 EnsureControlsInjected(__instance);
                 if (searchField != null) searchField.value = "";
                 activeFilter = "enabled";
@@ -932,42 +977,32 @@ namespace ToasterReskinLoader.swappers
 
         }
 
-        // ── Patches: UpdateMod / UpdatePlugin ────────────────────────
+        // ── Patches: UpdateModRow / UpdatePluginRow ──────────────────
+        // b1494 renamed UpdateMod(Mod) / UpdatePlugin(Plugin) to the KeyedElementList row
+        // binders, which receive the row directly. They run on every UIMods.Render.
 
-        [HarmonyPatch(typeof(UIMods), "UpdateMod")]
+        [HarmonyPatch(typeof(UIMods), "UpdateModRow")]
         public static class UIModsUpdateModPatch
         {
             [HarmonyPostfix]
-            public static void Postfix(UIMods __instance, Mod mod)
+            public static void Postfix(Mod mod, VisualElement row)
             {
                 if (!IsEnabled()) return;
-                var map = _modTemplateMapField?.GetValue(__instance) as System.Collections.IDictionary;
-                if (map == null || !map.Contains(mod))
-                {
-                    ToasterReskinLoader.Plugin.Log($"[ModMenuEnhancer]   UpdateMod: map missing entry (mapNull={map == null})");
-                    return;
-                }
-                if (map[mod] is VisualElement element)
-                    ApplyEnhancements(mod, element);
+                if (row == null) return;
+                ApplyEnhancements(mod, row);
                 UpdateCounts();
             }
         }
 
-        [HarmonyPatch(typeof(UIMods), "UpdatePlugin")]
+        [HarmonyPatch(typeof(UIMods), "UpdatePluginRow")]
         public static class UIModsUpdatePluginPatch
         {
             [HarmonyPostfix]
-            public static void Postfix(UIMods __instance, global::Plugin plugin)
+            public static void Postfix(global::Plugin plugin, VisualElement row)
             {
                 if (!IsEnabled()) return;
-                var map = _pluginTemplateMapField?.GetValue(__instance) as System.Collections.IDictionary;
-                if (map == null || !map.Contains(plugin))
-                {
-                    ToasterReskinLoader.Plugin.Log($"[ModMenuEnhancer]   UpdatePlugin: map missing entry (mapNull={map == null})");
-                    return;
-                }
-                if (map[plugin] is VisualElement element)
-                    ApplyEnhancements(plugin, element);
+                if (row == null) return;
+                ApplyEnhancements(plugin, row);
                 UpdateCounts();
             }
         }
@@ -1854,8 +1889,8 @@ namespace ToasterReskinLoader.swappers
                         updateState[itemId] = info;
                         RefreshUpdateButton(btn, itemId);
                     });
-                    MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                        "Mod Updated", $"Downloaded latest for {title}. Restart the game to apply.", 5f);
+                    UITools.ShowToast("trlModUpdated_" + itemId,
+                        $"Downloaded latest for {title}. Restart the game to apply.", ToastTone.Success, 5f);
                 }
                 else
                 {
@@ -1864,8 +1899,8 @@ namespace ToasterReskinLoader.swappers
                         ItemId = itemId, QueryFailed = true, Error = err
                     };
                     RefreshUpdateButton(btn, itemId);
-                    MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                        "Update Failed", err ?? "Unknown error", 5f);
+                    UITools.ShowToast("trlModUpdateFailed_" + itemId,
+                        "Update failed: " + (err ?? "Unknown error"), ToastTone.Error, 5f);
                 }
             });
         }
@@ -1917,11 +1952,12 @@ namespace ToasterReskinLoader.swappers
                     if (btn != null) RefreshUpdateButton(btn, id);
                 }
 
-                MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                    "Update Check",
+                UITools.ShowToast(
+                    "trlModUpdateCheck",
                     updates > 0
                         ? $"{updates} mod{(updates == 1 ? " has" : "s have")} updates available"
                         : (failed > 0 ? $"{failed} check{(failed == 1 ? "" : "s")} failed" : "All mods up to date"),
+                    updates > 0 ? ToastTone.Success : (failed > 0 ? ToastTone.Warning : ToastTone.Info),
                     4f);
             });
         }

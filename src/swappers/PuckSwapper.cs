@@ -199,7 +199,7 @@ public static class PuckSwapper
     {
         try
         {
-            foreach (Puck puck in PuckManager.Instance.GetPucks())
+            foreach (Puck puck in PuckRegistry.GetPucks())
                 ApplyViewmodelScale(puck);
         }
         catch (Exception ex)
@@ -211,7 +211,7 @@ public static class PuckSwapper
     // Set all puck textures; called when Puck reskin settings are changed
     public static void SetAllPucksTextures()
     {
-        List<Puck> pucks = PuckManager.Instance.GetPucks();
+        IReadOnlyList<Puck> pucks = PuckRegistry.GetPucks();
         foreach (Puck puck in pucks)
         {
             var puckTexture = GetPuckForRandomizer();

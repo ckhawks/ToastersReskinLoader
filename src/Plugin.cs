@@ -61,16 +61,23 @@ public class Plugin : IPuckPlugin
                 }
 
                 Plugin.Log("Patching methods...");
-                try
+                // Patch class by class instead of PatchAll: after a game update one stale
+                // target should disable only that feature, not abort the whole plugin.
+                int failedPatchClasses = 0;
+                foreach (var type in AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly))
                 {
-                    harmony.PatchAll();
+                    try
+                    {
+                        harmony.CreateClassProcessor(type).Patch();
+                    }
+                    catch (Exception patchEx)
+                    {
+                        failedPatchClasses++;
+                        Plugin.LogError($"Harmony patch class {type.FullName} failed: {(patchEx.InnerException ?? patchEx).Message}");
+                    }
                 }
-                catch (Exception patchEx)
-                {
-                    Plugin.LogError($"Harmony PatchAll failed: {patchEx}");
-                    Plugin.LogError($"Inner: {patchEx.InnerException}");
-                    throw;
-                }
+                if (failedPatchClasses > 0)
+                    Plugin.LogError($"{failedPatchClasses} Harmony patch class(es) failed; those features are disabled.");
                 Step("harmony.PatchAll");
                 Plugin.Log($"All patched! Patched methods:");
                 LogAllPatchedMethods();
@@ -106,8 +113,11 @@ public class Plugin : IPuckPlugin
                 SwapperManager.Setup();
                 PuckFXSwapper.ApplyAll();
                 ChangingRoomHelper.Scan();
+                // Injects its buttons now if the UI is ready, otherwise on UIReady.
                 ReskinManagerMenuAccessButtons.Setup();
-                AppearanceAPI.Initialize(MonoBehaviourSingleton<UIManager>.Instance);
+                // Coroutine runner. UIManager has woken by the time any plugin is enabled
+                // (local plugins enable in AfterSceneLoad), but its UI may not be ready yet.
+                AppearanceAPI.Initialize(GameSingleton<UIManager>.Instance);
                 PlayerCustomizationSection.SubscribeToServerLoad();
                 ChatSection.ApplyChatHeight(core.Settings.Current?.chatHeight ?? 300f);
                 ChatSection.ApplyQuickChatPosition();
@@ -220,7 +230,7 @@ public class Plugin : IPuckPlugin
             try { ToasterReskinLoader.serverbrowser.MainMenuButtons.Teardown(); } catch { }
             ToasterReskinLoader.core.TickDriver.Teardown();
             Plugin.Log($"Disabled! Goodbye!");
-            MonoBehaviourSingleton<UIManager>.Instance.ToastManager.ShowToast("Warning", "Please restart your game to fully disable Toaster's Reskin Loader.", 5f);
+            UITools.ShowToast("trlDisabled", "Please restart your game to fully disable Toaster's Reskin Loader.", ToastTone.Warning, 5f);
             return true;
         }
         catch (Exception e)

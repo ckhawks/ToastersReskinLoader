@@ -21,7 +21,7 @@ public static class PuckFXSection
             SettingsManager.ShowPuckOutline);
         outlineEnabledToggle.RegisterCallback<ChangeEvent<bool>>(evt =>
         {
-            SettingsManager.UpdateShowPuckOutline(evt.newValue);
+            EventManager.Trigger(new SettingsShowPuckOutlineChangeRequested(evt.newValue));
             SyncGameSettingsUI();
         });
         outlineEnabledRow.Add(outlineEnabledToggle);
@@ -65,7 +65,7 @@ public static class PuckFXSection
             SettingsManager.ShowPuckElevation);
         elevationEnabledToggle.RegisterCallback<ChangeEvent<bool>>(evt =>
         {
-            SettingsManager.UpdateShowPuckElevation(evt.newValue);
+            EventManager.Trigger(new SettingsShowPuckElevationChangeRequested(evt.newValue));
             SyncGameSettingsUI();
         });
         elevationEnabledRow.Add(elevationEnabledToggle);
@@ -141,7 +141,7 @@ public static class PuckFXSection
             SettingsManager.ShowPuckSilhouette);
         silhouetteEnabledToggle.RegisterCallback<ChangeEvent<bool>>(evt =>
         {
-            SettingsManager.UpdateShowPuckSilhouette(evt.newValue);
+            EventManager.Trigger(new SettingsShowPuckSilhouetteChangeRequested(evt.newValue));
             SyncGameSettingsUI();
         });
         silhouetteEnabledRow.Add(silhouetteEnabledToggle);

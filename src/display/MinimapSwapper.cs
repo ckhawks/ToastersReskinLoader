@@ -14,7 +14,9 @@ namespace ToasterReskinLoader.display;
 /// Customizes minimap appearance: player number text color (per-team),
 /// puck icon color, player icon scale, and puck icon scale.
 /// Minimap player element structure: Player > Body > Local, NumberLabel
-/// Puck elements are stored in puckVisualElementMap.
+/// b1494: UIMinimap keeps its rows in KeyedElementLists (playerRows, stickRows,
+/// puckRows) and paints them from Render via the private UpdatePlayer /
+/// UpdateStick / CreatePuck callbacks, which are what we postfix now.
 /// </summary>
 public static class MinimapSwapper
 {
@@ -23,14 +25,23 @@ public static class MinimapSwapper
     private static readonly SettingsConfig _fallback = new SettingsConfig();
     private static SettingsConfig Cfg => Settings.Current ?? _fallback;
 
-    private static readonly FieldInfo PlayerMapField = typeof(UIMinimap)
-        .GetField("playerBodyVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
+    // KeyedElementList<PlayerBody, UIMinimap.PlayerRow>. PlayerRow is a private
+    // nested struct, so this list is walked by reflection (see ForEachPlayerRow).
+    private static readonly FieldInfo PlayerRowsField = typeof(UIMinimap)
+        .GetField("playerRows", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    private static readonly FieldInfo PuckMapField = typeof(UIMinimap)
-        .GetField("puckVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
+    // KeyedElementList<Puck> (row = the puck TemplateContainer).
+    private static readonly FieldInfo PuckRowsField = typeof(UIMinimap)
+        .GetField("puckRows", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    private static readonly FieldInfo StickMapField = typeof(UIMinimap)
-        .GetField("stickVisualElementMap", BindingFlags.Instance | BindingFlags.NonPublic);
+    // KeyedElementList<Stick, VisualElement> (row = the .minimapStick element).
+    private static readonly FieldInfo StickRowsField = typeof(UIMinimap)
+        .GetField("stickRows", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    // Vanilla UIMinimap.PuckMaxHeight / PuckMinScale (private consts; were
+    // Constants.MINIMAP_PUCK_MAX_HEIGHT / MINIMAP_PUCK_MIN_SCALE).
+    private const float PuckMaxHeight = 8f;
+    private const float PuckMinScale = 0.6f;
 
     private static readonly FieldInfo UpdateRateField = typeof(UIMinimap)
         .GetField("updateRate", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -46,9 +57,7 @@ public static class MinimapSwapper
     {
         try
         {
-            var uiManager = MonoBehaviourSingleton<UIManager>.Instance;
-            if (uiManager == null) return;
-            var minimap = uiManager.Minimap;
+            var minimap = GetMinimap();
             if (minimap == null) return;
 
             int rate = Cfg.minimapRefreshRate;
@@ -67,38 +76,29 @@ public static class MinimapSwapper
     {
         try
         {
-            var uiManager = MonoBehaviourSingleton<UIManager>.Instance;
-            if (uiManager == null) return;
-            var minimap = uiManager.Minimap;
+            var minimap = GetMinimap();
             if (minimap == null) return;
             var profile = Cfg;
             if (profile == null) return;
 
-            // Refresh player elements. B1117: playerBodyVisualElementMap is now a
-            // (Root, Body) tuple dict; style the Root element.
-            var playerMap = (Dictionary<PlayerBody, (VisualElement Root, VisualElement Body)>)PlayerMapField?.GetValue(minimap);
-            if (playerMap != null)
+            // Refresh player elements (style the row Root).
+            ForEachPlayerRow(minimap, (body, root) =>
             {
-                foreach (var kvp in playerMap)
-                {
-                    if (!kvp.Key || !kvp.Key.Player) continue;
-                    ApplyPlayerStyle(kvp.Value.Root, kvp.Key.Player.Team, kvp.Key.Player.IsLocalPlayer, profile);
-                }
-            }
+                if (!body || !body.Player) return;
+                ApplyPlayerStyle(root, body.Player.Team, body.Player.IsLocalPlayer, profile);
+            });
 
             // Refresh puck elements
-            var puckMap = (Dictionary<Puck, VisualElement>)PuckMapField?.GetValue(minimap);
-            if (puckMap != null)
+            if (PuckRowsField?.GetValue(minimap) is KeyedElementList<Puck> puckRows)
             {
-                foreach (var kvp in puckMap)
+                foreach (var kvp in puckRows)
                     ApplyPuckStyle(kvp.Value, profile);
             }
 
             // Refresh stick elements
-            var stickMap = (Dictionary<Stick, VisualElement>)StickMapField?.GetValue(minimap);
-            if (stickMap != null)
+            if (StickRowsField?.GetValue(minimap) is KeyedElementList<Stick, VisualElement> stickRows)
             {
-                foreach (var kvp in stickMap)
+                foreach (var kvp in stickRows)
                     ApplyStickStyle(kvp.Value, profile);
             }
         }
@@ -106,6 +106,46 @@ public static class MinimapSwapper
         {
             Plugin.LogDebug($"MinimapSwapper.RefreshAll error: {e.Message}");
         }
+    }
+
+    private static UIMinimap GetMinimap()
+    {
+        var uiManager = GameSingleton<UIManager>.Instance;
+        return uiManager != null ? uiManager.GetComponent<UIMinimap>() : null;
+    }
+
+    // playerRows is KeyedElementList<PlayerBody, PlayerRow> with a private
+    // PlayerRow struct, so walk its Rows dictionary untyped and read each
+    // row's Root property by reflection.
+    private static PropertyInfo _rowsProp;
+    private static PropertyInfo _kvKeyProp;
+    private static PropertyInfo _kvValueProp;
+    private static PropertyInfo _rowRootProp;
+
+    internal static void ForEachPlayerRow(UIMinimap minimap, Action<PlayerBody, VisualElement> action)
+    {
+        object list = PlayerRowsField?.GetValue(minimap);
+        if (list == null) return;
+        _rowsProp ??= list.GetType().GetProperty("Rows", BindingFlags.Instance | BindingFlags.Public);
+        if (!(_rowsProp?.GetValue(list) is System.Collections.IEnumerable rows)) return;
+        foreach (object kv in rows)
+        {
+            if (kv == null) continue;
+            var kvType = kv.GetType();
+            _kvKeyProp ??= kvType.GetProperty("Key");
+            _kvValueProp ??= kvType.GetProperty("Value");
+            var body = _kvKeyProp?.GetValue(kv) as PlayerBody;
+            object row = _kvValueProp?.GetValue(kv);
+            VisualElement root = GetPlayerRowRoot(row);
+            if (root != null) action(body, root);
+        }
+    }
+
+    private static VisualElement GetPlayerRowRoot(object row)
+    {
+        if (row == null) return null;
+        _rowRootProp ??= row.GetType().GetProperty("Root", BindingFlags.Instance | BindingFlags.Public);
+        return _rowRootProp?.GetValue(row) as VisualElement;
     }
 
     // Scales the stick icon. Vanilla rewrites the .minimapStick element's scale every frame for
@@ -201,11 +241,13 @@ public static class MinimapSwapper
 
     // ── Harmony Patches ─────────────────────────────────────────────────
 
-    [HarmonyPatch(typeof(UIMinimap), nameof(UIMinimap.StylePlayer))]
-    public static class MinimapStylePlayerPatch
+    // UpdatePlayer(PlayerBody, PlayerRow) runs when a row is added and on every
+    // minimap Render. PlayerRow is private, so it is taken as a boxed object.
+    [HarmonyPatch(typeof(UIMinimap), "UpdatePlayer")]
+    public static class MinimapUpdatePlayerPatch
     {
         [HarmonyPostfix]
-        public static void Postfix(UIMinimap __instance, PlayerBody playerBody)
+        public static void Postfix(PlayerBody playerBody, object row)
         {
             try
             {
@@ -213,23 +255,22 @@ public static class MinimapSwapper
                 var profile = Cfg;
                 if (profile == null) return;
 
-                var map = (Dictionary<PlayerBody, (VisualElement Root, VisualElement Body)>)PlayerMapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(playerBody)) return;
-
-                ApplyPlayerStyle(map[playerBody].Root, playerBody.Player.Team, playerBody.Player.IsLocalPlayer, profile);
+                ApplyPlayerStyle(GetPlayerRowRoot(row), playerBody.Player.Team, playerBody.Player.IsLocalPlayer, profile);
             }
             catch (Exception e)
             {
-                Plugin.LogDebug($"MinimapSwapper.StylePlayer error: {e.Message}");
+                Plugin.LogDebug($"MinimapSwapper.UpdatePlayer error: {e.Message}");
             }
         }
     }
 
-    [HarmonyPatch(typeof(UIMinimap), nameof(UIMinimap.AddPuck))]
-    public static class MinimapAddPuckPatch
+    // CreatePuck(Puck) builds the puck row; pucks have no update callback, so
+    // style once on creation (RefreshAll covers later settings changes).
+    [HarmonyPatch(typeof(UIMinimap), "CreatePuck")]
+    public static class MinimapCreatePuckPatch
     {
         [HarmonyPostfix]
-        public static void Postfix(UIMinimap __instance, Puck puck)
+        public static void Postfix(Puck puck, VisualElement __result)
         {
             try
             {
@@ -237,23 +278,22 @@ public static class MinimapSwapper
                 var profile = Cfg;
                 if (profile == null) return;
 
-                var map = (Dictionary<Puck, VisualElement>)PuckMapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(puck)) return;
-
-                ApplyPuckStyle(map[puck], profile);
+                ApplyPuckStyle(__result, profile);
             }
             catch (Exception e)
             {
-                Plugin.LogDebug($"MinimapSwapper.AddPuck error: {e.Message}");
+                Plugin.LogDebug($"MinimapSwapper.CreatePuck error: {e.Message}");
             }
         }
     }
 
-    [HarmonyPatch(typeof(UIMinimap), nameof(UIMinimap.AddStick))]
-    public static class MinimapAddStickPatch
+    // UpdateStick(Stick, VisualElement) runs when a row is added and on every
+    // minimap Render; the element is the .minimapStick (row root is its parent).
+    [HarmonyPatch(typeof(UIMinimap), "UpdateStick")]
+    public static class MinimapUpdateStickPatch
     {
         [HarmonyPostfix]
-        public static void Postfix(UIMinimap __instance, Stick stick)
+        public static void Postfix(Stick stick, VisualElement stickElement)
         {
             try
             {
@@ -261,14 +301,11 @@ public static class MinimapSwapper
                 var profile = Cfg;
                 if (profile == null) return;
 
-                var map = (Dictionary<Stick, VisualElement>)StickMapField?.GetValue(__instance);
-                if (map == null || !map.ContainsKey(stick)) return;
-
-                ApplyStickStyle(map[stick], profile);
+                ApplyStickStyle(stickElement, profile);
             }
             catch (Exception e)
             {
-                Plugin.LogDebug($"MinimapSwapper.AddStick error: {e.Message}");
+                Plugin.LogDebug($"MinimapSwapper.UpdateStick error: {e.Message}");
             }
         }
     }
@@ -293,8 +330,7 @@ public static class MinimapSwapper
                 bool transparency = profile.minimapPuckElevationTransparency;
                 if (!reverse && transparency) return; // matches vanilla — leave it alone
 
-                var map = (Dictionary<Puck, VisualElement>)PuckMapField?.GetValue(__instance);
-                if (map == null) return;
+                if (!(PuckRowsField?.GetValue(__instance) is KeyedElementList<Puck> map)) return;
 
                 foreach (var kvp in map)
                 {
@@ -303,12 +339,12 @@ public static class MinimapSwapper
                     if (!puck || root == null) continue;
 
                     float t = Mathf.Clamp01(
-                        Mathf.Abs(puck.transform.position.y) / Constants.MINIMAP_PUCK_MAX_HEIGHT
+                        Mathf.Abs(puck.transform.position.y) / PuckMaxHeight
                     );
                     float scale = reverse
                         ? Mathf.Lerp(1.0f, PuckElevationMaxScale, t)
-                        : Mathf.Lerp(1.0f, Constants.MINIMAP_PUCK_MIN_SCALE, t);
-                    float opacity = transparency ? Mathf.Lerp(1.0f, Constants.MINIMAP_PUCK_MIN_SCALE, t) : 1.0f;
+                        : Mathf.Lerp(1.0f, PuckMinScale, t);
+                    float opacity = transparency ? Mathf.Lerp(1.0f, PuckMinScale, t) : 1.0f;
 
                     root.style.scale = new StyleScale(new Scale(new Vector2(scale, scale)));
                     root.style.opacity = opacity;

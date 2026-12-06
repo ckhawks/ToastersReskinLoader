@@ -351,8 +351,8 @@ public static class AppearanceAPI
     /// </summary>
     private static bool IsReplayOfLocalPlayer(Player player)
     {
-        if (!player.IsReplay.Value) return false;
-        var local = PlayerManager.Instance.GetLocalPlayer();
+        if (!player.IsReplay) return false;
+        var local = PlayerRegistry.LocalPlayer;
         return local != null && local.OwnerClientId == player.OwnerClientId - 1337UL;
     }
 
@@ -362,8 +362,8 @@ public static class AppearanceAPI
     /// </summary>
     private static string ResolveSteamIdForPlayer(Player player)
     {
-        if (!player.IsReplay.Value)
-            return player.SteamId.Value.ToString();
+        if (!player.IsReplay)
+            return player.SteamId;
 
         // Find the original player whose clientId matches (replay clientId - 1337)
         ulong originalClientId = player.OwnerClientId - 1337UL;
@@ -371,11 +371,11 @@ public static class AppearanceAPI
         {
             foreach (var team in new[] { PlayerTeam.Blue, PlayerTeam.Red })
             {
-                var players = PlayerManager.Instance.GetSpawnedPlayersByTeam(team);
+                var players = PlayerRegistry.GetPlayersByTeam(team);
                 foreach (var p in players)
                 {
-                    if (!p.IsReplay.Value && p.OwnerClientId == originalClientId)
-                        return p.SteamId.Value.ToString();
+                    if (!p.IsReplay && p.OwnerClientId == originalClientId)
+                        return p.SteamId;
                 }
             }
         }
@@ -383,7 +383,7 @@ public static class AppearanceAPI
         {
             Plugin.LogError($"[AppearanceAPI] Error resolving replay SteamId: {e.Message}");
         }
-        return player.SteamId.Value.ToString();
+        return player.SteamId;
     }
 
     /// <summary>
@@ -517,11 +517,11 @@ public static class AppearanceAPI
         {
             foreach (var team in new[] { PlayerTeam.Blue, PlayerTeam.Red })
             {
-                var players = PlayerManager.Instance.GetSpawnedPlayersByTeam(team);
+                var players = PlayerRegistry.GetPlayersByTeam(team);
                 foreach (var player in players)
                 {
                     if (player.IsLocalPlayer) continue;
-                    string id = player.SteamId.Value.ToString();
+                    string id = player.SteamId;
                     if (!string.IsNullOrEmpty(id))
                         ids.Add(id);
                 }
@@ -544,7 +544,7 @@ public static class AppearanceAPI
         {
             foreach (var team in new[] { PlayerTeam.Blue, PlayerTeam.Red })
             {
-                var players = PlayerManager.Instance.GetSpawnedPlayersByTeam(team);
+                var players = PlayerRegistry.GetPlayersByTeam(team);
                 foreach (var player in players)
                 {
                     if (player.IsLocalPlayer) continue;
@@ -573,10 +573,10 @@ public static class AppearanceAPI
         {
             foreach (var team in new[] { PlayerTeam.Blue, PlayerTeam.Red })
             {
-                var players = PlayerManager.Instance.GetSpawnedPlayersByTeam(team);
+                var players = PlayerRegistry.GetPlayersByTeam(team);
                 foreach (var player in players)
                 {
-                    if (player.SteamId.Value.ToString() == steamId)
+                    if (player.SteamId == steamId)
                     {
                         if (appearanceCache.TryGetValue(steamId, out var data))
                             ApplyAppearanceToPlayer(player, data);
@@ -603,7 +603,7 @@ public static class AppearanceAPI
                 return;
             }
 
-            string username = player.Username.Value.ToString();
+            string username = player.Username;
             bool isTotBot = username == "TotBotRed" || username == "TotBotBlue";
 
             GenderSwapper.ApplyToPlayer(player, data.bodyType == 1);
@@ -612,7 +612,7 @@ public static class AppearanceAPI
             {
                 Color skinTone = data.skinTone;
                 if (!Plugin.modSettings.ShowNonNaturalSkinTones && !IsNaturalSkinTone(skinTone))
-                    skinTone = GetRandomNaturalTone(player.SteamId.Value.ToString());
+                    skinTone = GetRandomNaturalTone(player.SteamId);
                 GenderSwapper.ApplyHeadColors(player.PlayerBody.PlayerMesh.PlayerHead, skinTone, data.hairColor);
             }
 
@@ -707,18 +707,15 @@ public static class AppearanceAPI
                 string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
                 if (scene != "locker_room")
                 {
-                    var gm = NetworkBehaviourSingleton<GameManager>.Instance;
-                    if (gm != null)
-                    {
-                        var phase = gm.Phase;
-                        inWarmup = phase == GamePhase.Warmup;
-                        inGame = phase == GamePhase.Play || phase == GamePhase.FaceOff ||
-                                 phase == GamePhase.BlueScore || phase == GamePhase.RedScore ||
-                                 phase == GamePhase.Replay || phase == GamePhase.Intermission;
-                    }
+                    // B1494: game state lives on GlobalStateManager (Phase is None when not in a game)
+                    var phase = GlobalStateManager.GameState.Phase;
+                    inWarmup = phase == GamePhase.Warmup;
+                    inGame = phase == GamePhase.Play || phase == GamePhase.FaceOff ||
+                             phase == GamePhase.BlueScore || phase == GamePhase.RedScore ||
+                             phase == GamePhase.Replay || phase == GamePhase.Intermission;
                 }
             }
-            catch { /* GameManager not available */ }
+            catch { /* game state not available */ }
 
             if (inGame) inGameSeconds += TickInterval;
             else if (inWarmup) inWarmupSeconds += TickInterval;
@@ -805,8 +802,7 @@ public static class AppearanceAPI
                 {
                     string hatList = string.Join(", ", newHats.Select(h => (string)h["name"]));
                     string body = $"TRL: Level {level} — You unlocked: {hatList}";
-                    MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                        "TRL", body, 5f);
+                    ShowToast("TRL", body);
                 }
             }
 
@@ -814,8 +810,7 @@ public static class AppearanceAPI
             {
                 Plugin.Log($"[AppearanceAPI] Second hat slot unlocked at level {level}");
                 if (Plugin.modSettings.ShowLevelUpNotifications)
-                    MonoBehaviourSingleton<UIManager>.Instance?.ToastManager?.ShowToast(
-                        "TRL", $"TRL: Level {level} — You unlocked a second hat slot!", 5f);
+                    ShowToast("TRL", $"TRL: Level {level} — You unlocked a second hat slot!");
             }
 
             OnUnlocksChanged?.Invoke();
@@ -825,6 +820,9 @@ public static class AppearanceAPI
             Plugin.LogError($"[AppearanceAPI] Failed to parse heartbeat response: {e.Message}");
         }
     }
+
+    private static void ShowToast(string name, string content)
+        => ui.UITools.ShowToast(name, content, ToastTone.Success, 5f);
 
     // ==================== UNLOCKS ====================
 

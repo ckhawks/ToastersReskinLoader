@@ -31,6 +31,25 @@ public static class PlayerCustomizationSection
     /// <summary>The local player's selected hair color.</summary>
     public static Color SelectedHairColor => selectedHairColor;
 
+    // B1494: SettingsManager.UpdateBeardID/UpdateMustacheID are private and have no
+    // Settings*ChangeRequested event (the game only changes them via ItemSelectRequested
+    // for owned items). Invoke them by reflection so the value is saved and
+    // BeardIDChanged/MustacheIDChanged still fire.
+    private static readonly System.Reflection.MethodInfo _updateBeardIdMethod =
+        HarmonyLib.AccessTools.Method(typeof(SettingsManager), "UpdateBeardID");
+    private static readonly System.Reflection.MethodInfo _updateMustacheIdMethod =
+        HarmonyLib.AccessTools.Method(typeof(SettingsManager), "UpdateMustacheID");
+
+    private static void InvokeSettingsUpdate(System.Reflection.MethodInfo method, int value)
+    {
+        if (method == null)
+        {
+            Plugin.LogWarning("[PlayerCustomization] SettingsManager facial hair setter not found; choice not saved");
+            return;
+        }
+        method.Invoke(null, new object[] { value });
+    }
+
     private static readonly List<string> BODY_TYPE_CHOICES = new List<string> { "Body Type 1", "Body Type 2" };
 
     // Hat choices are driven by HatSwapper.AllHats
@@ -207,7 +226,7 @@ public static class PlayerCustomizationSection
             int idx = BEARD_CHOICES.IndexOf(evt.newValue);
             if (idx >= 0)
             {
-                SettingsManager.UpdateBeardID(BEARD_IDS[idx]);
+                InvokeSettingsUpdate(_updateBeardIdMethod, BEARD_IDS[idx]);
                 ChangingRoomHelper.SetBeardID(BEARD_IDS[idx]);
                 ApplyToLockerRoom();
             }
@@ -223,7 +242,7 @@ public static class PlayerCustomizationSection
             int idx = MUSTACHE_CHOICES.IndexOf(evt.newValue);
             if (idx >= 0)
             {
-                SettingsManager.UpdateMustacheID(MUSTACHE_IDS[idx]);
+                InvokeSettingsUpdate(_updateMustacheIdMethod, MUSTACHE_IDS[idx]);
                 ChangingRoomHelper.SetMustacheID(MUSTACHE_IDS[idx]);
                 ApplyToLockerRoom();
             }

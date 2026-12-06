@@ -182,11 +182,11 @@ namespace ToasterReskinLoader.swappers
 
                 var hat = SpawnHatFromDef(prefab, attachPoint, def, player.Role);
                 spawnedHats[(clientId, slot)] = hat;
-                Plugin.LogDebug($"[Hats] Attached '{GetHatName(hatId)}' to {player.Username.Value}");
+                Plugin.LogDebug($"[Hats] Attached '{GetHatName(hatId)}' to {player.Username}");
             }
             catch (Exception ex)
             {
-                Plugin.LogError($"[Hats] Error attaching to {player.Username.Value}: {ex.Message}");
+                Plugin.LogError($"[Hats] Error attaching to {player.Username}: {ex.Message}");
             }
         }
 

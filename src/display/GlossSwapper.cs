@@ -47,8 +47,8 @@ public static class GlossSwapper
 
     public enum ObjectCategory { Other, Stick, Player, Puck }
 
-    private static readonly Dictionary<int, Tracked> _tracked = new Dictionary<int, Tracked>();
-    private static readonly HashSet<int> _trackedRendererIds = new HashSet<int>();
+    private static readonly Dictionary<EntityId, Tracked> _tracked = new Dictionary<EntityId, Tracked>();
+    private static readonly HashSet<EntityId> _trackedRendererIds = new HashSet<EntityId>();
     private static readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
 
     /// <summary>
@@ -89,7 +89,7 @@ public static class GlossSwapper
         if (!ShouldScan()) return;
         if (_scanScheduled) return;
 
-        var runner = MonoBehaviourSingleton<UIManager>.Instance;
+        var runner = GameSingleton<UIManager>.Instance;
         if (runner == null) { Scan(); return; }
 
         _scanScheduled = true;
@@ -109,7 +109,7 @@ public static class GlossSwapper
     /// </summary>
     public static void ReapplyAll()
     {
-        var dead = new List<int>();
+        var dead = new List<EntityId>();
         foreach (var kv in _tracked)
             if (kv.Value.material == null) dead.Add(kv.Key);
         foreach (var id in dead) _tracked.Remove(id);
@@ -135,7 +135,7 @@ public static class GlossSwapper
     private static void ProcessRenderer(Renderer r)
     {
         if (r == null) return;
-        int rid = r.GetInstanceID();
+        EntityId rid = r.GetEntityId();
         if (_trackedRendererIds.Contains(rid)) return;
 
         var mats = r.sharedMaterials;
@@ -155,7 +155,7 @@ public static class GlossSwapper
             if (mat == null || mat.shader == null) continue;
             if (!HasGlossControl(mat)) continue;
 
-            int mid = mat.GetInstanceID();
+            EntityId mid = mat.GetEntityId();
             if (!_tracked.TryGetValue(mid, out Tracked t))
             {
                 t = new Tracked
@@ -210,7 +210,7 @@ public static class GlossSwapper
     // intensity so relative probe balance is preserved.
 
     private class ReflProbeState { public ReflectionProbe probe; public float origIntensity; }
-    private static readonly Dictionary<int, ReflProbeState> _probes = new Dictionary<int, ReflProbeState>();
+    private static readonly Dictionary<EntityId, ReflProbeState> _probes = new Dictionary<EntityId, ReflProbeState>();
 
     public static void ApplyReflectionIntensity()
     {
@@ -223,7 +223,7 @@ public static class GlossSwapper
         foreach (var p in probes)
         {
             if (p == null) continue;
-            int id = p.GetInstanceID();
+            EntityId id = p.GetEntityId();
             if (!_probes.TryGetValue(id, out var st))
             {
                 st = new ReflProbeState { probe = p, origIntensity = p.intensity };
@@ -269,11 +269,11 @@ public static class GlossSwapper
         => (Cfg?.glossRemoverEnabled ?? false) || AnyReflKill();
 
     private class ProbeUsageState { public Renderer renderer; public UnityEngine.Rendering.ReflectionProbeUsage usage; }
-    private static readonly Dictionary<int, ProbeUsageState> _probeUsage = new Dictionary<int, ProbeUsageState>();
+    private static readonly Dictionary<EntityId, ProbeUsageState> _probeUsage = new Dictionary<EntityId, ProbeUsageState>();
 
     private static void ApplyProbeUsage(Renderer r, ObjectCategory cat)
     {
-        int rid = r.GetInstanceID();
+        EntityId rid = r.GetEntityId();
         if (!_probeUsage.TryGetValue(rid, out var st))
         {
             st = new ProbeUsageState { renderer = r, usage = r.reflectionProbeUsage };

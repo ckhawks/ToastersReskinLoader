@@ -2,6 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using ToasterReskinLoader.core;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -9,6 +12,45 @@ namespace ToasterReskinLoader.ui;
 
 public static class UITools
 {
+    // b1494 removed UIManager.Instance and its per-view properties (MainMenu, PauseMenu, ...).
+    // The views are still components on the UIManager GameObject. Null until UIManager has
+    // woken; a returned view's View element is null until the first UIReady (IsInitialized).
+    public static T GetView<T>() where T : UIView
+    {
+        var uiManager = GameSingleton<UIManager>.Instance;
+        return uiManager != null ? uiManager.GetComponent<T>() : null;
+    }
+
+    // UIToasts.ShowToast(string name, string content, ToastTone tone, float hideDelay, ToastAction? action)
+    // is private in b1494 and has no request event. `name` is the toast's id: showing the
+    // same name again updates that toast in place. The game uppercases the content.
+    private static readonly MethodInfo ShowToastMethod =
+        AccessTools.Method(typeof(UIToasts), "ShowToast");
+
+    private static bool toastWarned;
+
+    public static void ShowToast(string name, string content, ToastTone tone = ToastTone.Info, float hideDelay = 3f)
+    {
+        try
+        {
+            var toasts = GetView<UIToasts>();
+            if (toasts == null || !toasts.IsInitialized || ShowToastMethod == null)
+            {
+                if (!toastWarned)
+                {
+                    toastWarned = true;
+                    Plugin.LogWarning($"[UITools] Toast unavailable (UIToasts={(toasts != null)}, method={(ShowToastMethod != null)}): {content}");
+                }
+                return;
+            }
+            ShowToastMethod.Invoke(toasts, new object[] { name, content, tone, hideDelay, null });
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"[UITools] ShowToast failed: {e}");
+        }
+    }
+
     public static VisualElement CreateRow()
     {
         VisualElement row = new VisualElement();

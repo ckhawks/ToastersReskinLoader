@@ -54,10 +54,9 @@ public static class ServerBrowserSection
             v => { cfg.enableServerPreviewCache = v; Settings.Save(); });
         SettingsUI.Note(root,
             "Shows the last-seen server list instantly when you open the browser, then fills in live pings as they arrive.");
-        SettingsUI.ToggleRow(root, "Fast server browser scanning (parallel pings)", cfg.enableFastServerBrowserScanning,
-            v => { cfg.enableFastServerBrowserScanning = v; Settings.Save(); });
-        SettingsUI.Note(root,
-            "Pings many servers at once instead of one at a time — a 50-server refresh drops from ~50s to a few seconds.");
+        // "Fast server browser scanning" is gone: since b1494 the game pings
+        // the server list in parallel itself (cfg.enableFastServerBrowserScanning
+        // is kept in the config but no longer read).
         SettingsUI.ToggleRow(root, "Official community server badges", cfg.enableOfficialServerBadges,
             v => { cfg.enableOfficialServerBadges = v; Settings.Save(); OfficialServerBadges.RefreshForCurrentBrowser(); });
         SettingsUI.Note(root,

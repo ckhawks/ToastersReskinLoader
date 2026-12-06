@@ -31,12 +31,15 @@ namespace ToasterReskinLoader
             return (PlayerMesh)_playerMeshField?.GetValue(instance);
         }
 
-        // Patch LockerRoomPlayer.SetJerseyID to apply custom jersey/leg pad textures
-        [HarmonyPatch(typeof(LockerRoomPlayer), nameof(LockerRoomPlayer.SetJerseyID))]
-        public static class LockerRoomPlayerSetJerseyIDPatch
+        // B1494: LockerRoomPlayer.SetJerseyID/SetHeadgearID are gone. The model is now
+        // repainted by the private LockerRoomPlayer.ApplySettings (on team/role/item/preview
+        // changes), which sets headgear and jersey on the PlayerMesh from SettingsManager.Team/Role.
+        // One postfix there replaces the old SetJerseyID and SetHeadgearID postfixes.
+        [HarmonyPatch(typeof(LockerRoomPlayer), "ApplySettings")]
+        public static class LockerRoomPlayerApplySettingsPatch
         {
             [HarmonyPostfix]
-            public static void Postfix(LockerRoomPlayer __instance, int jerseyID, PlayerTeam team)
+            public static void Postfix(LockerRoomPlayer __instance)
             {
                 if (PartyLineup.IsPartyPlayerClone(__instance)) return;
                 try
@@ -44,8 +47,9 @@ namespace ToasterReskinLoader
                     var playerMesh = GetPlayerMesh(__instance);
                     if (playerMesh == null) return;
 
+                    var team = SettingsManager.Team;
                     var role = SettingsManager.Role;
-                    Plugin.LogDebug($"LockerRoomPlayer.SetJerseyID called for team: {team}, role: {role}");
+                    Plugin.LogDebug($"LockerRoomPlayer.ApplySettings called for team: {team}, role: {role}");
 
                     // Apply jerseys for both roles since the user may have customizations for either
                     ApplyJerseyToPlayerMesh(playerMesh, team, role);
@@ -55,29 +59,6 @@ namespace ToasterReskinLoader
 
                     // Apply body model swap to locker room preview
                     GenderSwapper.ApplyToPlayerMesh(playerMesh, PlayerCustomizationSection.IsFemaleBodyType);
-                }
-                catch (Exception e)
-                {
-                    Plugin.LogError($"Error in LockerRoomPlayerSetJerseyIDPatch: {e}");
-                }
-            }
-        }
-
-        // Patch LockerRoomPlayer.SetHeadgearID to apply custom helmet textures
-        [HarmonyPatch(typeof(LockerRoomPlayer), nameof(LockerRoomPlayer.SetHeadgearID))]
-        public static class LockerRoomPlayerSetHeadgearIDPatch
-        {
-            [HarmonyPostfix]
-            public static void Postfix(LockerRoomPlayer __instance, int headgearID, PlayerRole role)
-            {
-                if (PartyLineup.IsPartyPlayerClone(__instance)) return;
-                try
-                {
-                    var playerMesh = GetPlayerMesh(__instance);
-                    if (playerMesh == null) return;
-
-                    var team = SettingsManager.Team;
-                    Plugin.LogDebug($"LockerRoomPlayer.SetHeadgearID called for role: {role}, team: {team}");
 
                     if (role == PlayerRole.Goalie)
                     {
@@ -93,7 +74,7 @@ namespace ToasterReskinLoader
                 }
                 catch (Exception e)
                 {
-                    Plugin.LogError($"Error in LockerRoomPlayerSetHeadgearIDPatch: {e}");
+                    Plugin.LogError($"Error in LockerRoomPlayerApplySettingsPatch: {e}");
                 }
             }
         }

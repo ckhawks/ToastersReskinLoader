@@ -14,6 +14,9 @@
          (MSB3277). The libs copies are correctly chosen as primary, so demote
          this benign warning to a message. -->
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <!-- Puck b1494+ loads a mod from the highest B<version> sub-folder <= the game version
+         and only treats it as compatible when the number matches exactly. -->
+    <GameBuildFolder>B1551</GameBuildFolder>
   </PropertyGroup>
 
   <ItemGroup>
@@ -65,12 +68,12 @@
        launched from the game folder (Terminal), not from Steam/Finder. -->
   <Target Name="PostBuildMoveDll" AfterTargets="Build">
     <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
-      <PluginTargetDir Include="C:\Program Files (x86)\Steam\steamapps\common\Puck\Plugins\ToasterReskinLoader" />
-      <PluginTargetDir Include="C:\PuckOfficialDev\puck\Builds\Windows Client\Plugins\ToasterReskinLoader" />
+      <PluginTargetDir Include="C:\Program Files (x86)\Steam\steamapps\common\Puck\Plugins\ToasterReskinLoader\$(GameBuildFolder)" />
+      <PluginTargetDir Include="C:\PuckOfficialDev\puck\Builds\Windows Client\Plugins\ToasterReskinLoader\$(GameBuildFolder)" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(OS)' != 'Windows_NT' AND '$(HOME)' != ''">
-      <PluginTargetDir Include="$(HOME)/Library/Application Support/Steam/steamapps/common/Puck/Plugins/ToasterReskinLoader" />
+      <PluginTargetDir Include="$(HOME)/Library/Application Support/Steam/steamapps/common/Puck/Plugins/ToasterReskinLoader/$(GameBuildFolder)" />
     </ItemGroup>
 
     <MakeDir Directories="@(PluginTargetDir)" />

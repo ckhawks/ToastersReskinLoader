@@ -6,20 +6,20 @@
 // popup text (Pause Menu, Settings, Mods, Server Browser, popups,
 // etc.) stays at vanilla styling. The whitelist:
 //
-//     UIManager.GameState        — top score / period / clock
-//     UIManager.Chat             — chat messages + the text-input cursor
-//     UIManager.Scoreboard       — hold-to-view player list
-//     UIManager.Hud              — speed indicator + stamina
-//     UIManager.Announcements    — goal / assist banner
-//     UIManager.Usernames        — floating nameplate text
+//     UIGameState        — top score / period / clock
+//     UIChat             — chat messages + the text-input cursor
+//     UIScoreboard       — hold-to-view player list
+//     UIHUD              — speed indicator + stamina
+//     UIAnnouncements    — goal / assist banner
+//     UIUsernames        — floating nameplate text
 //
 // The minimap is deliberately NOT in this list: its only text is the
 // per-player jersey numbers, and a drop-shadow on those little glyphs
 // reads as muddy rather than crisp.
 //
-// Each is found via reflection against the named UIManager field, then
-// we walk that view's root once for all current TextElements and
-// register a GeometryChangedEvent re-walk callback so labels that
+// Each is found as a component on the UIManager GameObject (b1494: the
+// views are no longer UIManager fields), then we walk that view's root
+// once for all current TextElements and register a GeometryChangedEvent re-walk callback so labels that
 // mount lazily (per-chat message, per-goal banner, etc.) also pick up
 // the shadow.
 //
@@ -28,7 +28,6 @@
 // view immediately.
 
 using System;
-using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -47,16 +46,16 @@ internal static class UiTextShadow
         color = new Color(0f, 0f, 0f, 0.85f),
     };
 
-    // UIManager field names to walk. Anything not in this list (menus,
-    // popups, the matchmaking panel etc.) stays at vanilla shadowing.
-    private static readonly string[] InGameViewFields =
+    // View types to walk. Anything not in this list (menus, popups, the
+    // matchmaking panel etc.) stays at vanilla shadowing.
+    private static readonly Type[] InGameViewTypes =
     {
-        "GameState",
-        "Chat",
-        "Scoreboard",
-        "Hud",
-        "Announcements",
-        "Usernames",
+        typeof(UIGameState),
+        typeof(UIChat),
+        typeof(UIScoreboard),
+        typeof(UIHUD),
+        typeof(UIAnnouncements),
+        typeof(UIUsernames),
     };
 
     private static bool Enabled => Settings.Current?.enableUiTextShadow ?? true;
@@ -88,17 +87,24 @@ internal static class UiTextShadow
     }
 
     // Catch any in-game view that becomes visible after our initial
-    // walk. UIView.Show is virtual on the base class and overridden by
-    // each concrete view — we patch the base method and filter by the
-    // concrete type so the hook is single-source-of-truth.
-    [HarmonyPatch(typeof(UIView), nameof(UIView.Show))]
-    private static class UIView_Show_Postfix
+    // walk. b1494 has no UIView.Show: UIManager calls the internal,
+    // non-virtual UIView.ApplyVisibility on every view every frame, and it
+    // flips IsVisible when ShouldBeVisible changes. Detect the hidden ->
+    // visible edge and filter by the concrete type. This also covers a UI
+    // reload, since Attach resets IsVisible to false on the new root.
+    [HarmonyPatch(typeof(UIView), "ApplyVisibility")]
+    private static class UIView_ApplyVisibility_Patch
     {
-        [HarmonyPostfix]
-        private static void Postfix(UIView __instance, bool __result)
+        [HarmonyPrefix]
+        private static void Prefix(UIView __instance, out bool __state)
         {
-            if (!__result) return;
-            if (__instance == null) return;
+            __state = __instance.IsVisible;
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(UIView __instance, bool __state)
+        {
+            if (__state || !__instance.IsVisible) return;
             if (!IsInGameView(__instance)) return;
             try
             {
@@ -115,18 +121,19 @@ internal static class UiTextShadow
 
     // GeometryChangedEvent re-walks miss some chat messages in
     // practice (the new child's geometry can land between events).
-    // Re-walk the whole chat view after each chat-line append so the
-    // shadow lands on every label consistently.
-    [HarmonyPatch(typeof(UIChat), "AddChatMessage")]
-    private static class UIChat_AddChatMessage_Postfix
+    // Walk each chat row whenever vanilla paints it so the shadow lands on
+    // every label consistently. b1494: UIChat.AddChatMessage is gone; rows
+    // are painted by the private UpdateChatMessageRow on each chat Render.
+    [HarmonyPatch(typeof(UIChat), "UpdateChatMessageRow")]
+    private static class UIChat_UpdateChatMessageRow_Postfix
     {
         [HarmonyPostfix]
-        private static void Postfix(UIChat __instance)
+        private static void Postfix(UIChatMessage uiChatMessage)
         {
-            if (!Enabled || __instance == null) return;
+            if (!Enabled || uiChatMessage == null) return;
             try
             {
-                var root = __instance.View;
+                var root = uiChatMessage.VisualElement;
                 if (root != null) WalkAndApply(root);
             }
             catch { }
@@ -154,16 +161,13 @@ internal static class UiTextShadow
 
     private static void ApplyAcrossAllInGameViews()
     {
-        var ui = MonoBehaviourSingleton<UIManager>.Instance;
+        var ui = GameSingleton<UIManager>.Instance;
         if (ui == null) return;
-        foreach (var fieldName in InGameViewFields)
+        foreach (var viewType in InGameViewTypes)
         {
-            var field = AccessTools.Field(typeof(UIManager), fieldName);
-            var view = field?.GetValue(ui);
+            var view = ui.GetComponent(viewType) as UIView;
             if (view == null) continue;
-            var root = view.GetType()
-                .GetProperty("View", BindingFlags.Public | BindingFlags.Instance)
-                ?.GetValue(view) as VisualElement;
+            var root = view.View;
             if (root == null) continue;
             WalkAndApply(root);
             HookGeometryRewalk(root);
