@@ -4,7 +4,6 @@
 
 ### Added
 - **Santa Hat and Santa Beard.** Play on Toaster's Rink in December (or on January 1) to unlock both for good. You get a message in game when they unlock.
-- **Dunce cap.** Players with an active Toaster's Rink ban wear a dunce cap for everyone else with the mod.
 
 ### Changed
 - **Works with the latest Puck update (b1572).**
