@@ -101,8 +101,8 @@ public static class TeamColorSwapper
                 }
             }
 
-            // Refresh tab scoreboard: UpdateAll re-runs UpdatePlayerRow (and our
-            // postfix) for every row.
+            // Refresh tab scoreboard: UpdateAll re-runs ScoreboardRows.UpdateRow (and
+            // our postfix) for every row.
             var scoreboard = uiManager.GetComponent<UIScoreboard>();
             if (scoreboard != null && _scoreboardRowsField?.GetValue(scoreboard) is TableRows<Player> playerRows)
                 playerRows.UpdateAll();
@@ -224,19 +224,20 @@ public static class TeamColorSwapper
     }
 
     // ── Tab Scoreboard ───────────────────────────────────────────────────
-    // b1494: the scoreboard is a Table; each player is a row element that gets
-    // the team class in the private static UpdatePlayerRow(Player, VisualElement)
-    // (b1235: StylePlayer on a "Player" child). Override the row background.
+    // b1551: rows are styled by the shared ScoreboardRows.UpdateRow(ScoreboardEntry,
+    // VisualElement), which sets the team class from entry.Team (b1494: UIScoreboard.
+    // UpdatePlayerRow; b1235: StylePlayer). UIMatchHistory binds the same helper, so
+    // its rows take the override too. Override the row background.
 
-    [HarmonyPatch(typeof(UIScoreboard), "UpdatePlayerRow")]
+    [HarmonyPatch(typeof(ScoreboardRows), "UpdateRow")]
     public static class ScoreboardUpdatePlayerRowPatch
     {
         [HarmonyPostfix]
-        public static void Postfix(Player player, VisualElement row)
+        public static void Postfix(ScoreboardEntry entry, VisualElement row)
         {
             try
             {
-                if (!player || row == null) return;
+                if (row == null) return;
 
                 // Blue/Red (with the per-team override on) get a custom inline
                 // background; every other case — Spectator/None, or the override
@@ -245,7 +246,7 @@ public static class TeamColorSwapper
                 // leaves a player who left Red/Blue for Spectator stuck with the
                 // stale custom color, because an inline style always wins over the
                 // USS class. Mirrors RefreshAll.
-                Color? c = GetOverrideColor(player.Team);
+                Color? c = GetOverrideColor(entry.Team);
                 StyleColor target = c != null
                     ? new StyleColor(c.Value)
                     : new StyleColor(StyleKeyword.Null);
