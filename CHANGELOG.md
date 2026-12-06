@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.6.0
+
+### Added
+- **Santa Hat and Santa Beard.** Play on Toaster's Rink in December (or on January 1) to unlock both for good. You get a message in game when they unlock.
+- **Dunce cap.** Players with an active Toaster's Rink ban wear a dunce cap for everyone else with the mod.
+
+### Changed
+- **Works with the latest Puck update (b1572).**
+- **A game update no longer disables the whole mod.** If an update breaks one feature, only that feature turns off.
+
+### Fixed
+- **Team colors on the scoreboard and in match history** work again.
+- **Emotes show as images again** after the game's Unity upgrade.
+
 ## 2.5.3
 
 ### Fixed

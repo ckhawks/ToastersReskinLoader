@@ -116,29 +116,6 @@ public static class ExtrasSection
     private static bool TryRedeemLocalCode(string code, VisualElement unlockedContainer, Label feedbackLabel)
     {
         string upper = code.ToUpperInvariant();
-        // TEMP: HATY <id> <value> / HATZ <id> <value> move a hat live (height / forward)
-        if (upper.StartsWith("HATY ") || upper.StartsWith("HATZ "))
-        {
-            string[] parts = upper.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            if (parts.Length == 3
-                && int.TryParse(parts[1], out int hatId)
-                && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, inv, out float value))
-            {
-                var map = parts[0] == "HATY" ? HatSwapper.DebugYOffset : HatSwapper.DebugZOffset;
-                map[hatId] = value;
-                AppearanceAPI.ReapplyAllAppearances();
-                PlayerCustomizationSection.ApplyToLockerRoom(syncToServer: false);
-                feedbackLabel.text = $"{parts[0]} for {HatSwapper.GetHatName(hatId)} set to {value}.";
-                feedbackLabel.style.color = new Color(0.4f, 0.9f, 0.4f);
-            }
-            else
-            {
-                feedbackLabel.text = "Usage: HATY 17 3.5 or HATZ 18 0.05";
-                feedbackLabel.style.color = new Color(0.9f, 0.4f, 0.4f);
-            }
-            return true;
-        }
         switch (upper)
         {
             case "BIGHEADS":
