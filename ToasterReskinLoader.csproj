@@ -16,7 +16,7 @@
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
     <!-- Puck b1494+ loads a mod from the highest B<version> sub-folder <= the game version
          and only treats it as compatible when the number matches exactly. -->
-    <GameBuildFolder>B1551</GameBuildFolder>
+    <GameBuildFolder>B1572</GameBuildFolder>
   </PropertyGroup>
 
   <ItemGroup>

@@ -531,7 +531,8 @@ internal static class MainMenuButtons
 
     private static void TriggerRefresh()
     {
-        try { EventManager.Trigger<ServerBrowserRefreshRequested>(); }
+        // b1572: a non-forced refresh can be answered from the backend's recent-answer cache.
+        try { EventManager.Trigger(new ServerBrowserRefreshRequested(IsForced: true)); }
         catch (Exception e) { Plugin.LogWarning("[QoL] quick-join TriggerRefresh failed: " + e.Message); }
     }
 
