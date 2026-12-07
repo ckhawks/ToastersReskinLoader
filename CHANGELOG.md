@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.1
+
+### Fixed
+- **Custom ice no longer has the stock rink lines drawn over it.** Since the b1572 update the lines are a separate layer on top of the ice; it is now hidden while a custom ice texture is selected.
+
 ## 2.6.0
 
 ### Added
