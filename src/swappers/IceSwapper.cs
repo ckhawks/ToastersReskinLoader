@@ -56,12 +56,41 @@ public static class IceSwapper
             iceBottomMeshRenderer.material.SetTextureScale("baseColorTexture", flipScale);
             iceBottomMeshRenderer.material.SetTextureOffset("baseColorTexture", flipOffset);
 
+            // Since b1572 the rink lines and logos are MeshDecals drawn on top of the ice.
+            // A custom ice texture carries its own markings, so hide the decals while one is set.
+            bool customIce = reskinEntry != null && reskinEntry.Path != null;
+            SetIceDecalsVisible(iceBottomMeshRenderer, !customIce);
+
             return;
         }
         catch (Exception e)
         {
             Plugin.LogError($"Error when setting ice texture: {e.Message}");
         }
+    }
+
+    private static void SetIceDecalsVisible(MeshRenderer iceBottom, bool visible)
+    {
+        GameObject iceTopGameObject = GameObject.Find("Ice Top");
+        MeshRenderer iceTop = iceTopGameObject != null ? iceTopGameObject.GetComponent<MeshRenderer>() : null;
+
+        int changed = 0;
+        foreach (MeshDecal decal in UnityEngine.Object.FindObjectsByType<MeshDecal>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            MeshRenderer target = decal.Target;
+            if (target == null || (target != iceBottom && target != iceTop))
+                continue;
+
+            MeshRenderer decalRenderer = decal.GetComponent<MeshRenderer>();
+            if (decalRenderer == null || decalRenderer.enabled == visible)
+                continue;
+
+            decalRenderer.enabled = visible;
+            changed++;
+        }
+
+        if (changed > 0)
+            Plugin.Log($"{(visible ? "Showed" : "Hid")} {changed} ice decal(s)");
     }
 
     public static bool UpdateIceSmoothness()
