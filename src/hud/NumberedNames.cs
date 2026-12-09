@@ -134,17 +134,21 @@ internal static class NumberedNames
                 int number = chatMessage.IsSystem ? player.Number : chatMessage.Number;
                 string injection = $"#{number} ";
                 string canonicalName = player.Username;
+                string numberedName = injection + canonicalName;
 
                 // Case A: LiveGradient replaced the original Label with
                 // a flex-row container [tagLabel, restLabel] — our
                 // mutated chat prefix was discarded. Inject at the
-                // start of the rest label.
+                // start of the rest label. Other mods also make flex rows
+                // (Companion's match-star sits beside the untouched vanilla
+                // label), so skip when the vanilla "#NN Name" survived.
                 var flexContainer = FindNeonFlexContainer(lastRow);
                 if (flexContainer != null && flexContainer.childCount >= 2
                     && flexContainer[flexContainer.childCount - 1] is Label restLabel)
                 {
                     string current = restLabel.text ?? string.Empty;
-                    if (!current.StartsWith(injection, StringComparison.Ordinal)
+                    if (current.IndexOf(numberedName, StringComparison.Ordinal) < 0
+                        && !current.StartsWith(injection, StringComparison.Ordinal)
                         && !_alreadyPrefixed.IsMatch(current.TrimStart()))
                     {
                         // Preserve any single leading space LiveGradient
@@ -168,7 +172,7 @@ internal static class NumberedNames
 
                 string txt = plainLabel.text ?? string.Empty;
                 // Already has our prefix somewhere — leave it.
-                if (txt.IndexOf(injection + canonicalName, StringComparison.Ordinal) >= 0) return;
+                if (txt.IndexOf(numberedName, StringComparison.Ordinal) >= 0) return;
                 int nameIdx = txt.IndexOf(canonicalName, StringComparison.Ordinal);
                 if (nameIdx < 0) return;
 
