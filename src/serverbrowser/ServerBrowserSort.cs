@@ -1083,10 +1083,9 @@ internal static class ServerBrowserSort
         menu.style.paddingRight = 4;
         menu.style.minWidth = 220;
 
-        // Header — server name in muted italic so it reads as context, not an action.
+        // Header — server name in muted gray so it reads as context, not an action.
         var header = new Label(serverName);
         header.style.color = new Color(0.7f, 0.7f, 0.7f);
-        header.style.unityFontStyleAndWeight = FontStyle.Italic;
         header.style.fontSize = 12;
         header.style.paddingLeft = 8;
         header.style.paddingTop = 2;
