@@ -60,6 +60,7 @@ public static class IceSwapper
             // A custom ice texture carries its own markings, so hide the decals while one is set.
             bool customIce = reskinEntry != null && reskinEntry.Path != null;
             SetIceDecalsVisible(iceBottomMeshRenderer, !customIce);
+            SetIceTopTintVisible(!customIce);
 
             return;
         }
@@ -91,6 +92,34 @@ public static class IceSwapper
 
         if (changed > 0)
             Plugin.Log($"{(visible ? "Showed" : "Hid")} {changed} ice decal(s)");
+    }
+
+    // Since b1572 the transparent Ice Top layer has a faint white tint (base color alpha
+    // ~0.1) that washes out a custom ice texture. Zero its alpha while custom ice is set;
+    // the layer stays on because it also carries the ice reflections and smoothness.
+    private static Color? originalIceTopColor;
+
+    private static void SetIceTopTintVisible(bool visible)
+    {
+        GameObject iceTopGameObject = GameObject.Find("Ice Top");
+        MeshRenderer iceTop = iceTopGameObject != null ? iceTopGameObject.GetComponent<MeshRenderer>() : null;
+        if (iceTop == null)
+            return;
+
+        Material mat = iceTop.material;
+        if (!mat.HasProperty("_BaseColor"))
+            return;
+
+        if (originalIceTopColor == null)
+            originalIceTopColor = mat.GetColor("_BaseColor");
+
+        Color color = originalIceTopColor.Value;
+        if (!visible)
+            color.a = 0f;
+
+        mat.SetColor("_BaseColor", color);
+        if (mat.HasProperty("_Color"))
+            mat.SetColor("_Color", color);
     }
 
     public static bool UpdateIceSmoothness()
