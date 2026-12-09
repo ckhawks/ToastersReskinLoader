@@ -11,7 +11,7 @@ using System.Reflection;
 using UnityEngine;
 using UnityEngine.UIElements;
 using ToasterReskinLoader.core;
-using ToasterReskinLoader.hud; // HideInactiveChat, ChatViewLocator
+using ToasterReskinLoader.hud; // HideInactiveChat, ChatViewLocator, VotesPosition
 
 namespace ToasterReskinLoader.ui.sections;
 
@@ -51,6 +51,30 @@ public static class ChatSection
             val => { cfg.quickChatX = val; Settings.Save(); ApplyQuickChatPosition(); });
         SettingsUI.SliderRow(root, "Quick Chat Menu Y Position", 0f, 100f, cfg.quickChatY,
             val => { cfg.quickChatY = val; Settings.Save(); ApplyQuickChatPosition(); });
+
+        SettingsUI.Separator(root);
+        SettingsUI.Header(root, "Votes");
+
+        // The sliders only matter with "below chat" off.
+        VisualElement votesXRow = null;
+        VisualElement votesYRow = null;
+        SettingsUI.ToggleRow(root, "Place votes below chat", cfg.votesBelowChat,
+            v =>
+            {
+                cfg.votesBelowChat = v;
+                Settings.Save();
+                votesXRow?.SetEnabled(!v);
+                votesYRow?.SetEnabled(!v);
+                VotesPosition.Apply();
+            });
+        SettingsUI.Note(root,
+            "Keeps the vote popups (vote kick and other votes) just under the chat box, even with a taller chat. Turn off to place them yourself.");
+        votesXRow = SettingsUI.SliderRow(root, "Votes X Position", 0f, 100f, cfg.votesX,
+            val => { cfg.votesX = val; Settings.Save(); VotesPosition.Apply(); });
+        votesYRow = SettingsUI.SliderRow(root, "Votes Y Position", 0f, 100f, cfg.votesY,
+            val => { cfg.votesY = val; Settings.Save(); VotesPosition.Apply(); });
+        votesXRow.SetEnabled(!cfg.votesBelowChat);
+        votesYRow.SetEnabled(!cfg.votesBelowChat);
 
         SettingsUI.Separator(root);
         SettingsUI.Header(root, "Emotes");

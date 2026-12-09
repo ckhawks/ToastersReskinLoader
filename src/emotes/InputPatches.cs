@@ -19,6 +19,7 @@ public static class ChatInitializePatch
         {
             ChatSection.ApplyChatHeight(ToasterReskinLoader.core.Settings.Current?.chatHeight ?? 300f);
             ChatSection.ApplyQuickChatPosition();
+            ToasterReskinLoader.hud.VotesPosition.Apply();
         }
         catch (System.Exception e)
         {

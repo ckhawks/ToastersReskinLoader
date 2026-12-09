@@ -306,6 +306,11 @@ public class SettingsConfig
     public float quickChatY = 50f;
     public bool  chatRenderAllEmojis = true;
 
+    // Base-game vote popups: follow the chat's bottom edge, or sit at votesX/votesY (percent).
+    public bool  votesBelowChat = true;
+    public float votesX = 0f;
+    public float votesY = 50f;
+
     // Chat emotes (:name: images).
     public bool   enableEmotes = true;
     // When emotes are off: "showName" keeps ":name:", "remove" strips it,

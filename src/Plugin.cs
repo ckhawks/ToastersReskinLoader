@@ -121,6 +121,7 @@ public class Plugin : IPuckPlugin
                 PlayerCustomizationSection.SubscribeToServerLoad();
                 ChatSection.ApplyChatHeight(core.Settings.Current?.chatHeight ?? 300f);
                 ChatSection.ApplyQuickChatPosition();
+                ToasterReskinLoader.hud.VotesPosition.Apply();
                 MinimapSwapper.ApplyRefreshRate();
                 ToasterReskinLoader.diagnostics.WorkshopUpdateChecker.Initialize();
                 SwapperManager.SetupMatchmakingListeners();
