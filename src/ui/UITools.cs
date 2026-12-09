@@ -67,6 +67,7 @@ public static class UITools
         row.style.justifyContent = Justify.SpaceBetween;
         row.style.marginTop = 4;
         row.style.marginBottom = 4;
+        row.AddToClassList(SettingsSearch.RowClass);
         return row;
     }
 

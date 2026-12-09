@@ -21,6 +21,21 @@ internal static class SettingsUI
         h.style.color = Color.white;
         h.style.marginTop = 4;
         h.style.marginBottom = 8;
+        h.AddToClassList(SettingsSearch.HeaderClass);
+        parent.Add(h);
+    }
+
+    // A heading nested under the last Header (e.g. "Apply To" under
+    // "Glossiness"). Settings search shows both, so short row labels like
+    // "Sticks" keep their context.
+    public static void SubHeader(VisualElement parent, string text)
+    {
+        var h = new Label($"<b>{text}</b>");
+        h.style.fontSize = 17;
+        h.style.color = Color.white;
+        h.style.marginTop = 4;
+        h.style.marginBottom = 6;
+        h.AddToClassList(SettingsSearch.SubHeaderClass);
         parent.Add(h);
     }
 
@@ -31,6 +46,7 @@ internal static class SettingsUI
         n.style.fontSize = 13;
         n.style.color = new Color(0.7f, 0.7f, 0.7f);
         n.style.whiteSpace = WhiteSpace.Normal;
+        n.AddToClassList(SettingsSearch.NoteClass);
         parent.Add(n);
     }
 

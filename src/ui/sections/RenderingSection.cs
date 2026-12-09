@@ -232,7 +232,7 @@ public static class RenderingSection
         dependentControls.Add(presetRow);
 
         SettingsUI.Separator(root);
-        SettingsUI.Header(root, "Apply To");
+        SettingsUI.SubHeader(root, "Apply To");
 
         AddCategoryToggle(root, dependentControls, "Sticks",
             () => cfg.glossAffectSticks, v => cfg.glossAffectSticks = v);
@@ -300,7 +300,7 @@ public static class RenderingSection
 
         // Per-category removal — separate mechanism from the global slider above.
         SettingsUI.Separator(root);
-        SettingsUI.Header(root, "Remove From Specific Objects");
+        SettingsUI.SubHeader(root, "Remove From Specific Objects");
         SettingsUI.Note(root,
             "Instead of the scene-wide slider, strip the rink reflection from only these object types. "
             + "They stop reflecting the rink entirely (the fallback is black, not the blue sky). Any other "

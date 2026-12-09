@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.3
+
+### Added
+- **Search in the settings menu.** Type in the box above the page list to find any setting. Matching settings show up right there and can be changed without leaving the search; click a page name to jump to it.
+
 ## 2.6.1
 
 ### Fixed

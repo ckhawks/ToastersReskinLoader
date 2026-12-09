@@ -363,6 +363,10 @@ public static class ReskinManagerMenu
         sidebarScrollView.contentViewport.style.marginRight = 0;
         sidebarScrollView.verticalScroller.style.marginLeft = 0;
         sidebarScrollView.style.backgroundColor = new StyleColor(new Color(64f / 255f, 64f / 255f, 64f / 255f, 1));
+        // Search box pinned above the scrolling page list; the list takes the rest.
+        sidebarScrollView.style.flexGrow = 1;
+        sidebarScrollView.style.flexShrink = 1;
+        sidebarContainer.Add(SettingsSearch.CreateSearchBox());
         sidebarContainer.Add(sidebarScrollView);
         PopulateSidebar();
 
@@ -556,6 +560,7 @@ public static class ReskinManagerMenu
     public static void UpdateToSection(int sectionIndex)
     {
         ChangingRoomHelper.Scan();
+        SettingsSearch.ClearSilently();
         int oldSectionIndex = selectedSectionIndex;
         selectedSectionIndex = sectionIndex;
 
