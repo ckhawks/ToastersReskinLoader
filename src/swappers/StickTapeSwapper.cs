@@ -59,24 +59,10 @@ public static class StickTapeSwapper
 
         Plugin.LogDebug($"Swapped to URP Lit shader: {mat.shader.name}");
 
-        // Enable alpha support for transparent textures
-        if (mat.HasProperty("_Surface"))
-        {
-            mat.SetFloat("_Surface", 1); // Transparent
-            Plugin.LogDebug($"✓ Set _Surface to 1 (Transparent)");
-        }
-
-        if (mat.HasProperty("_AlphaClip"))
-        {
-            mat.SetFloat("_AlphaClip", 0); // Disable hard cutoff for smooth transparency
-            Plugin.LogDebug($"✓ Set _AlphaClip to 0 (smooth alpha)");
-        }
-
-        if (mat.HasProperty("_Blend"))
-        {
-            mat.SetFloat("_Blend", 0); // Alpha blend
-            Plugin.LogDebug($"✓ Set _Blend to 0 (Alpha blend)");
-        }
+        // Alpha-blended transparency for textures with see-through regions. Tape draws
+        // after the stick (queue +1) without writing depth, so its clear pixels never
+        // block a transparent custom stick underneath.
+        SwapperUtils.MakeUrpLitTransparent(mat, zWrite: false, queueOffset: 1);
 
         // Apply new albedo texture (skip compositing for now due to resize issues)
         if (mat.HasProperty("_BaseMap"))
@@ -188,6 +174,24 @@ public static class StickTapeSwapper
         Plugin.LogDebug($"=== ApplyTapeTexture COMPLETE ===");
     }
 
+    // Undo the transparent render state ApplyTapeTexture leaves on the material, back to
+    // the vanilla tape material's opaque values, so it doesn't linger after the vanilla
+    // shader is restored.
+    private static void ResetTapeRenderState(Material mat)
+    {
+        mat.shaderKeywords = Array.Empty<string>();
+        mat.SetOverrideTag("RenderType", "");
+        mat.renderQueue = -1;
+        mat.SetFloat("_Surface", 0f);
+        mat.SetFloat("_AlphaClip", 1f);
+        mat.SetFloat("_AlphaToMask", 1f);
+        mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.Zero);
+        mat.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+        mat.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.Zero);
+        mat.SetFloat("_ZWrite", 1f);
+    }
+
     // Helper method to apply color to tape renderer
     private static void ApplyTapeColor(MeshRenderer renderer, Color color)
     {
@@ -277,6 +281,7 @@ public static class StickTapeSwapper
             case "Unchanged":
                 // Restore original shader and color (vanilla tapes don't have textures)
                 mat.shader = originalShaders[playerId];
+                ResetTapeRenderState(mat);
                 mat.color = originalColors[colorCacheKey];
                 Plugin.LogDebug($"Restored original tape for {tapePart}");
                 break;
@@ -284,6 +289,7 @@ public static class StickTapeSwapper
             case "RGB":
                 // Keep original shader, apply custom color
                 mat.shader = originalShaders[playerId];
+                ResetTapeRenderState(mat);
                 mat.color = rgbColor;
                 Plugin.LogDebug($"Applied RGB color {rgbColor} to {tapePart}");
                 break;

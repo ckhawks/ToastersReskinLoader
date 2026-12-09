@@ -7,6 +7,43 @@ public static class SwapperUtils
     private static readonly string[] TextureSlots = { "_MainTex", "_BaseMap", "baseColorTexture", "_Albedo" };
 
     /// <summary>
+    /// Puts a URP/Lit material into alpha-blended transparent mode using the exact
+    /// keyword set of the vanilla clear visor (_SURFACE_TYPE_TRANSPARENT +
+    /// _ALPHAPREMULTIPLY_ON), so the shader variant is guaranteed to be in the build.
+    ///
+    /// Since the game's Unity 6.6 upgrade (URP 17.6), URP/Lit only outputs alpha when
+    /// the _SURFACE_TYPE_TRANSPARENT keyword is on; the _Surface float is ignored.
+    /// Those keywords are shader_feature, so only combinations some vanilla material
+    /// uses survive stripping. No vanilla URP/Lit material is transparent and
+    /// alpha-clipped, so _ALPHATEST_ON stays off, and any keywords carried over from
+    /// the previous shader are cleared so they can't push us onto a stripped variant.
+    /// </summary>
+    /// <param name="zWrite">Write depth. Turn off for overlays like tape, whose clear
+    /// pixels would otherwise hide whatever draws after them underneath.</param>
+    /// <param name="queueOffset">Added to the Transparent queue, to force draw order
+    /// between transparent materials (e.g. tape after the stick it wraps).</param>
+    public static void MakeUrpLitTransparent(Material material, bool zWrite = true, int queueOffset = 0)
+    {
+        material.shaderKeywords = System.Array.Empty<string>();
+        material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+
+        material.SetFloat("_Surface", 1f);
+        material.SetFloat("_Blend", 0f);
+        material.SetFloat("_BlendModePreserveSpecular", 1f);
+        material.SetFloat("_AlphaClip", 0f);
+        material.SetFloat("_AlphaToMask", 0f);
+        material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        material.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+        material.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        material.SetFloat("_ZWrite", zWrite ? 1f : 0f);
+
+        material.SetOverrideTag("RenderType", "Transparent");
+        material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + queueOffset;
+    }
+
+    /// <summary>
     /// Snapshot of a material's pre-swap texture state, captured per-slot so each slot
     /// can be restored to its own original value (not a single cached mainTexture).
     /// </summary>
