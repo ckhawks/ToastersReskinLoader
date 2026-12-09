@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine.UIElements;
 using ToasterReskinLoader.core;
+using ToasterReskinLoader.swappers;
 
 namespace ToasterReskinLoader.ui.sections;
 
@@ -40,6 +41,16 @@ public static class ScoreboardSection
             v => { cfg.enableScoreboardMillisecondsLast5Only = v; Settings.Save(); });
         SettingsUI.ToggleRow(root, "Clock turns amber then red in the final 30 seconds", cfg.enableScoreboardClockColor,
             v => { cfg.enableScoreboardClockColor = v; Settings.Save(); });
+
+        SettingsUI.ToggleRow(root, "Team color fills the whole player row", cfg.scoreboardTeamColorRowBackground,
+            v =>
+            {
+                cfg.scoreboardTeamColorRowBackground = v;
+                Settings.Save();
+                TeamColorSwapper.RefreshAll();
+            });
+        SettingsUI.Note(root,
+            "Colors the entire TAB scoreboard row with the team color, like older versions of the game, instead of the thin stripe on the left. Uses your custom team colors when they're on.");
 
         SettingsUI.ToggleRow(root, "Show player flags next to names", cfg.showPlayerFlags,
             v =>

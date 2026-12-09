@@ -147,6 +147,11 @@ public class SettingsConfig
     public int  scoreboardMillisecondsDigits = 3;
     public bool enableScoreboardMillisecondsLast5Only = false;
     public bool enableScoreboardClockColor   = true;
+    // Tab scoreboard rows: fill the whole row with the team color (the pre-
+    // b1572 look) instead of vanilla's thin left stripe. Uses the custom team
+    // color when that team's override is on, the vanilla color otherwise.
+    // Default off (vanilla stripe).
+    public bool scoreboardTeamColorRowBackground = false;
     // Show each player's chosen helmet flag left of their name in chat and
     // on the TAB scoreboard (hud/PlayerFlags). Experimental. Default on.
     public bool showPlayerFlags = true;

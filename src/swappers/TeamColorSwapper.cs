@@ -227,7 +227,66 @@ public static class TeamColorSwapper
     // b1551: rows are styled by the shared ScoreboardRows.UpdateRow(ScoreboardEntry,
     // VisualElement), which sets the team class from entry.Team (b1494: UIScoreboard.
     // UpdatePlayerRow; b1235: StylePlayer). UIMatchHistory binds the same helper, so
-    // its rows take the override too. Override the row background.
+    // its rows take the override too.
+    //
+    // b1572: the team class no longer colors the row background; it colors a
+    // 4px border-left stripe and the row keeps the table's gray. The custom team
+    // color therefore goes on borderLeftColor. With
+    // scoreboardTeamColorRowBackground on, the row background is also filled
+    // with the team color (custom or vanilla), the pre-b1572 look.
+    //
+    // An inline background beats the USS hover and contextMenuTarget highlights,
+    // so the fill is dropped while the row is hovered (interactive tables) or is
+    // the right-click menu's target, and put back afterwards.
+
+    private sealed class ScoreboardRowState
+    {
+        public PlayerTeam Team;
+        public bool Hovered;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VisualElement, ScoreboardRowState>
+        _scoreboardRowStates = new();
+
+    private static ScoreboardRowState GetScoreboardRowState(VisualElement row)
+    {
+        if (_scoreboardRowStates.TryGetValue(row, out var state)) return state;
+
+        state = new ScoreboardRowState();
+        _scoreboardRowStates.Add(row, state);
+        row.RegisterCallback<PointerEnterEvent>(_ =>
+        {
+            state.Hovered = true;
+            ApplyScoreboardRowStyle(row);
+        });
+        row.RegisterCallback<PointerLeaveEvent>(_ =>
+        {
+            state.Hovered = false;
+            ApplyScoreboardRowStyle(row);
+        });
+        return state;
+    }
+
+    private static void ApplyScoreboardRowStyle(VisualElement row)
+    {
+        if (row == null || !_scoreboardRowStates.TryGetValue(row, out var state)) return;
+
+        // Every path sets or clears both inline colors, so a player who moves
+        // to Spectator, or an override turned off, hands the row back to the
+        // USS team class instead of keeping a stale inline color.
+        Color? custom = GetOverrideColor(state.Team);
+        row.style.borderLeftColor = custom != null
+            ? new StyleColor(custom.Value)
+            : new StyleColor(StyleKeyword.Null);
+
+        bool fill = (core.Settings.Current?.scoreboardTeamColorRowBackground ?? false)
+            && PlayerUtils.IsPlayingTeam(state.Team);
+        bool highlighted = row.ClassListContains("contextMenuTarget")
+            || (state.Hovered && row.ClassListContains("interactive"));
+        row.style.backgroundColor = fill && !highlighted
+            ? new StyleColor(custom ?? GetDefaultTeamColor(state.Team))
+            : new StyleColor(StyleKeyword.Null);
+    }
 
     [HarmonyPatch(typeof(ScoreboardRows), "UpdateRow")]
     public static class ScoreboardUpdatePlayerRowPatch
@@ -239,26 +298,49 @@ public static class TeamColorSwapper
             {
                 if (row == null) return;
 
-                // Blue/Red (with the per-team override on) get a custom inline
-                // background; every other case — Spectator/None, or the override
-                // off — must actively clear our inline color so vanilla's USS team
-                // class owns the row again. Returning early on the null path
-                // leaves a player who left Red/Blue for Spectator stuck with the
-                // stale custom color, because an inline style always wins over the
-                // USS class. Mirrors RefreshAll.
-                Color? c = GetOverrideColor(entry.Team);
-                StyleColor target = c != null
-                    ? new StyleColor(c.Value)
-                    : new StyleColor(StyleKeyword.Null);
-                row.schedule.Execute(() =>
-                {
-                    row.style.backgroundColor = target;
-                });
+                GetScoreboardRowState(row).Team = entry.Team;
+                row.schedule.Execute(() => ApplyScoreboardRowStyle(row));
             }
             catch (Exception e)
             {
                 Plugin.LogDebug($"TeamColorSwapper.Scoreboard error: {e.Message}");
             }
+        }
+    }
+
+    // Re-style a scoreboard row when it gains or loses the right-click menu's
+    // contextMenuTarget class, so the fill gets out of the highlight's way.
+    // Rows we never styled are skipped by ApplyScoreboardRowStyle.
+    private static readonly FieldInfo _contextMenuTargetField = typeof(UIContextMenu)
+        .GetField("target", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    [HarmonyPatch(typeof(UIContextMenu), "Open")]
+    public static class ContextMenuOpenPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(VisualElement target)
+        {
+            try { ApplyScoreboardRowStyle(target); }
+            catch (Exception e) { Plugin.LogDebug($"TeamColorSwapper.ContextMenuOpen error: {e.Message}"); }
+        }
+    }
+
+    [HarmonyPatch(typeof(UIContextMenu), "Close")]
+    public static class ContextMenuClosePatch
+    {
+        [HarmonyPrefix]
+        public static void Prefix(UIContextMenu __instance, out VisualElement __state)
+        {
+            __state = null;
+            try { __state = _contextMenuTargetField?.GetValue(__instance) as VisualElement; }
+            catch { }
+        }
+
+        [HarmonyPostfix]
+        public static void Postfix(VisualElement __state)
+        {
+            try { ApplyScoreboardRowStyle(__state); }
+            catch (Exception e) { Plugin.LogDebug($"TeamColorSwapper.ContextMenuClose error: {e.Message}"); }
         }
     }
 
