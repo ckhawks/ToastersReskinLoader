@@ -107,26 +107,31 @@ namespace ToasterReskinLoader.swappers
             catch { return false; }
         }
 
-        // Cached compatibility flag per .dll path. True = the .dll doesn't reference
-        // IPuckPlugin (current b323 interface), so vanilla won't be able to load it.
-        private static readonly Dictionary<string, bool> outdatedDllCache = new();
+        // Compatibility flag per mod DLL folder, filled by the background disk scan.
+        // True = the .dll doesn't reference IPuckPlugin (current b323 interface), so
+        // vanilla won't be able to load it. Unknown (scan pending) reads as not outdated.
+        private static readonly Dictionary<string, bool> outdatedCache = new();
+
+        // b1494 loads the DLL from the versioned content folder (B<version>) when the
+        // mod ships one, so check that one rather than whatever sits at the root.
+        private static string GetDllFolder(Mod m) => m.ContentPath ?? m.Path;
 
         private static bool IsOutdatedMod(object entry)
         {
             if (entry is not Mod m) return false;
             if (IsResourcePack(m.Path)) return false;
-            // b1494 loads the DLL from the versioned content folder (B<version>) when the
-            // mod ships one, so check that one rather than whatever sits at the root.
-            var dll = FindTopLevelDll(m.ContentPath ?? m.Path);
+            string folder = GetDllFolder(m);
+            if (string.IsNullOrEmpty(folder)) return false;
+            return outdatedCache.TryGetValue(folder, out var hit) && hit;
+        }
+
+        // Worker thread.
+        private static bool ScanOutdated(string folder)
+        {
+            var dll = FindTopLevelDll(folder);
             if (dll == null) return false;
-            if (outdatedDllCache.TryGetValue(dll, out var hit)) return hit;
-            try
-            {
-                var bytes = System.IO.File.ReadAllBytes(dll);
-                bool hasNew = ContainsAscii(bytes, "IPuckPlugin");
-                return outdatedDllCache[dll] = !hasNew;
-            }
-            catch { return outdatedDllCache[dll] = false; }
+            try { return !ContainsAscii(System.IO.File.ReadAllBytes(dll), "IPuckPlugin"); }
+            catch { return false; }
         }
 
         private static string FindTopLevelDll(string path)
@@ -232,25 +237,98 @@ namespace ToasterReskinLoader.swappers
             return -1;
         }
 
-        // On-disk size of the mod folder, cached per path. -1 = unknown.
+        // On-disk size of the mod folder, cached per path and filled by the background
+        // disk scan. -1 = unknown (missing folder, or scan still running).
         private static readonly Dictionary<string, long> sizeCache = new();
 
         private static long GetSizeBytes(object entry)
         {
             string path = GetPath(entry);
             if (string.IsNullOrEmpty(path)) return -1;
-            if (sizeCache.TryGetValue(path, out var cached)) return cached;
+            return sizeCache.TryGetValue(path, out var cached) ? cached : -1;
+        }
+
+        // Worker thread.
+        private static long ComputeFolderSize(string path)
+        {
             try
             {
-                if (!System.IO.Directory.Exists(path)) return sizeCache[path] = -1;
+                if (!System.IO.Directory.Exists(path)) return -1;
                 long total = 0;
                 foreach (var f in System.IO.Directory.EnumerateFiles(path, "*", System.IO.SearchOption.AllDirectories))
                 {
                     try { total += new System.IO.FileInfo(f).Length; } catch { /* skip */ }
                 }
-                return sizeCache[path] = total;
+                return total;
             }
-            catch { return sizeCache[path] = -1; }
+            catch { return -1; }
+        }
+
+        // Folder sizes walk every file in every mod and the outdated check reads each
+        // mod's whole DLL. Done inline in the row binders, that froze the first menu
+        // open for ~5 s with 80 mods, so it runs on a worker and the rows are
+        // re-applied when the results land. Keys are prefixed ("size:" / "dll:").
+        private static readonly HashSet<string> diskScanPending = new();
+
+        private static void StartDiskScan()
+        {
+            var sizeJobs = new List<string>();
+            var dllJobs = new List<string>();
+            foreach (var kvp in allEntries)
+            {
+                string path = GetPath(kvp.Key);
+                if (!string.IsNullOrEmpty(path)
+                    && !sizeCache.ContainsKey(path)
+                    && diskScanPending.Add("size:" + path))
+                    sizeJobs.Add(path);
+
+                if (kvp.Key is Mod m && !IsResourcePack(m.Path))
+                {
+                    string folder = GetDllFolder(m);
+                    if (!string.IsNullOrEmpty(folder)
+                        && !outdatedCache.ContainsKey(folder)
+                        && diskScanPending.Add("dll:" + folder))
+                        dllJobs.Add(folder);
+                }
+            }
+            if (sizeJobs.Count == 0 && dllJobs.Count == 0) return;
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var sizes = new Dictionary<string, long>();
+                var outdated = new Dictionary<string, bool>();
+                foreach (var p in sizeJobs) sizes[p] = ComputeFolderSize(p);
+                foreach (var f in dllJobs) outdated[f] = ScanOutdated(f);
+                long ms = sw.ElapsedMilliseconds;
+                MainThread.Run(() => OnDiskScanDone(sizes, outdated, ms));
+            });
+        }
+
+        private static void OnDiskScanDone(Dictionary<string, long> sizes, Dictionary<string, bool> outdated, long ms)
+        {
+            foreach (var kvp in sizes)
+            {
+                sizeCache[kvp.Key] = kvp.Value;
+                diskScanPending.Remove("size:" + kvp.Key);
+            }
+            foreach (var kvp in outdated)
+            {
+                outdatedCache[kvp.Key] = kvp.Value;
+                diskScanPending.Remove("dll:" + kvp.Key);
+            }
+            ToasterReskinLoader.Plugin.Log($"[ModMenuEnhancer] Background disk scan: {sizes.Count} folder sizes, {outdated.Count} DLL checks in {ms} ms");
+
+            if (currentUIMods == null || !IsEnabled()) return;
+            foreach (var kvp in allEntries)
+            {
+                try { ApplyEnhancements(kvp.Key, kvp.Value); }
+                catch (Exception ex)
+                {
+                    ToasterReskinLoader.Plugin.Log($"[ModMenuEnhancer] ApplyEnhancements threw for '{GetTitle(kvp.Key)}': {ex}");
+                }
+            }
+            if (sortMode == "size") ApplyFilters();
         }
 
         private static string FormatBytes(long bytes)
@@ -717,8 +795,14 @@ namespace ToasterReskinLoader.swappers
         [HarmonyPatch(typeof(UIMods), "Render")]
         public static class UIModsRenderPatch
         {
+            [HarmonyPrefix]
+            public static void Prefix(out long __state)
+            {
+                __state = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+
             [HarmonyPostfix]
-            public static void Postfix(UIMods __instance)
+            public static void Postfix(UIMods __instance, long __state)
             {
                 if (!IsEnabled()) return;
 
@@ -726,12 +810,18 @@ namespace ToasterReskinLoader.swappers
                 bool justShown = pendingShow || (mods != null && injectedInto != mods);
                 if (!justShown)
                 {
-                    // A row added/removed while open would otherwise sit outside the filter.
-                    if (currentUIMods == __instance && RowsChangedSinceSnapshot(__instance))
+                    if (currentUIMods == __instance)
                     {
-                        SnapshotEntries(__instance);
+                        // A row added/removed while open would otherwise sit outside the filter.
+                        if (RowsChangedSinceSnapshot(__instance))
+                        {
+                            SnapshotEntries(__instance);
+                            StartDiskScan();
+                            ApplyFilters();
+                        }
+                        // Once per Render instead of once per row binder (that was O(n^2)
+                        // File.Exists calls through HasAssembly).
                         UpdateCounts();
-                        ApplyFilters();
                     }
                     return;
                 }
@@ -759,6 +849,11 @@ namespace ToasterReskinLoader.swappers
                 UpdateCounts();
                 ApplyFilters();
                 RefreshRestartBanner();
+                StartDiskScan();
+
+                double renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - __state) * 1000.0
+                    / System.Diagnostics.Stopwatch.Frequency;
+                ToasterReskinLoader.Plugin.Log($"[ModMenuEnhancer] Open render took {renderMs:0} ms");
             }
         }
 
@@ -990,7 +1085,6 @@ namespace ToasterReskinLoader.swappers
                 if (!IsEnabled()) return;
                 if (row == null) return;
                 ApplyEnhancements(mod, row);
-                UpdateCounts();
             }
         }
 
@@ -1003,7 +1097,6 @@ namespace ToasterReskinLoader.swappers
                 if (!IsEnabled()) return;
                 if (row == null) return;
                 ApplyEnhancements(plugin, row);
-                UpdateCounts();
             }
         }
 
@@ -1880,7 +1973,8 @@ namespace ToasterReskinLoader.swappers
                     // per-dll compatibility caches are now stale. Drop them so the rebuilt rows
                     // re-read disk instead of showing the pre-update size/outdated flag.
                     sizeCache.Clear();
-                    outdatedDllCache.Clear();
+                    outdatedCache.Clear();
+                    StartDiskScan();
                     string title = GetTitleForId(itemId) ?? $"mod {itemId}";
                     // Re-query so the local timestamp updates and the button flips
                     // to "Up to date".
