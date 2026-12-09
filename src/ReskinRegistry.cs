@@ -29,17 +29,14 @@ public static class ReskinRegistry
         Plugin.Log($"Loading reskin packs...");
 
         // Workshop packs
-        Plugin.Log($"Looking for packs in workshop: {PathManager.WorkshopRoot}");
-        if (Directory.Exists(PathManager.WorkshopRoot))
-        {
-            foreach (var dir in Directory.GetDirectories(PathManager.WorkshopRoot))
-            {
-                LoadPackDirectory(dir);
-            }
-        }
-        else
+        Plugin.Log($"Looking for packs in workshop: {PathManager.WorkshopRoot} (plus Steam-reported item folders)");
+        if (!Directory.Exists(PathManager.WorkshopRoot))
         {
             Plugin.LogWarning($"Workshop folder not found: {PathManager.WorkshopRoot}");
+        }
+        foreach (var dir in PathManager.GetWorkshopItemFolders())
+        {
+            LoadPackDirectory(dir);
         }
 
         // Local packs

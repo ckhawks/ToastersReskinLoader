@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -281,15 +281,7 @@ public static class FullArenaSwapper
     /// </summary>
     private static void ScanWorkshopArenas()
     {
-        string workshopRoot = PathManager.WorkshopRoot;
-        if (!Directory.Exists(workshopRoot))
-        {
-            Plugin.LogWarning($"[FullArena] Workshop folder not found: {workshopRoot}");
-            return;
-        }
-
-        string[] folders = Directory.GetDirectories(workshopRoot);
-        foreach (string folder in folders)
+        foreach (string folder in PathManager.GetWorkshopItemFolders())
         {
             string workshopId = Path.GetFileName(folder);
 
@@ -429,14 +421,15 @@ public static class FullArenaSwapper
     /// </summary>
     private static string FindSceneryChangerDll()
     {
+        string sceneryChangerFolder = PathManager.FindWorkshopFolder("3566470321")
+            ?? Path.Combine(PathManager.WorkshopRoot, "3566470321");
         string[] paths =
         {
             // B1494+ loads mods from a B<version> sub-folder; check that first so a
             // b1494 build of SceneryChanger wins over a stale root DLL.
-            Path.Combine(PathManager.WorkshopRoot, "3566470321", "B1494", "SceneryChanger.dll"),
+            Path.Combine(sceneryChangerFolder, "B1494", "SceneryChanger.dll"),
+            Path.Combine(sceneryChangerFolder, "SceneryChanger.dll"),
             Path.Combine(PathManager.GameRootFolder, "Plugins", "SceneryChanger", "B1494", "SceneryChanger.dll"),
-            // Workshop mod location (item 3566470321)
-            Path.Combine(PathManager.WorkshopRoot, "3566470321", "SceneryChanger.dll"),
             // Game Plugins folder
             Path.Combine(PathManager.GameRootFolder, "Plugins", "SceneryChanger.dll"),
             // Application data Plugins folder

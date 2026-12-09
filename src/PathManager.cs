@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using Steamworks;
 using UnityEngine;
 
 namespace ToasterReskinLoader;
@@ -133,17 +136,115 @@ public static class PathManager
     }
 
     /// <summary>
+    /// Returns every installed workshop item folder, keyed by folder path.
+    ///
+    /// WorkshopRoot is only a guess: some installs keep part of their workshop content
+    /// outside the game's library (second Steam library, a game moved between drives).
+    /// The game itself loads mods from the path Steam reports per item, so do the same:
+    /// ask Steam for each subscribed item's install folder, then add anything found under
+    /// WorkshopRoot that Steam did not report (unsubscribed leftovers, Steam unavailable).
+    /// Computed fresh on each call so a pack reload picks up new subscriptions.
+    /// </summary>
+    public static List<string> GetWorkshopItemFolders()
+    {
+        var folders = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+                return;
+            string full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (seen.Add(full))
+                folders.Add(full);
+        }
+
+        int fromSteam = 0;
+        foreach (string folder in GetSteamInstalledItemFolders())
+        {
+            int before = folders.Count;
+            Add(folder);
+            if (folders.Count > before)
+                fromSteam++;
+        }
+
+        int outsideRoot = folders.Count(f => !IsUnder(f, WorkshopRoot));
+
+        try
+        {
+            if (Directory.Exists(WorkshopRoot))
+            {
+                foreach (string dir in Directory.GetDirectories(WorkshopRoot))
+                    Add(dir);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[PathManager] Error listing workshop root {WorkshopRoot}: {ex.Message}");
+        }
+
+        Plugin.Log($"[PathManager] Workshop item folders: {folders.Count} ({fromSteam} from Steam, {outsideRoot} outside {WorkshopRoot})");
+        return folders;
+    }
+
+    /// <summary>
+    /// Install folders Steam reports for the local user's subscribed items.
+    /// Empty when Steam is unavailable (dedicated server, not initialized) or the call fails.
+    /// </summary>
+    private static List<string> GetSteamInstalledItemFolders()
+    {
+        var result = new List<string>();
+        try
+        {
+            if (ApplicationManager.IsDedicatedGameServer || !SteamManager.IsInitialized)
+                return result;
+
+            uint count = SteamUGC.GetNumSubscribedItems();
+            if (count == 0)
+                return result;
+
+            var ids = new PublishedFileId_t[count];
+            uint filled = SteamUGC.GetSubscribedItems(ids, count);
+            for (uint i = 0; i < filled && i < count; i++)
+            {
+                if (SteamUGC.GetItemInstallInfo(ids[i], out ulong _, out string folder, 4096, out uint _)
+                    && !string.IsNullOrEmpty(folder))
+                {
+                    result.Add(folder);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[PathManager] Steam workshop install lookup failed, using folder scan only: {ex.Message}");
+        }
+        return result;
+    }
+
+    private static bool IsUnder(string path, string root)
+    {
+        string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Finds a specific workshop folder by ID.
     /// Returns the folder path if found, null otherwise.
     ///
     /// Search order:
-    /// 1. Direct match: workshopRoot\<workshopId>
-    /// 2. Partial match: folder containing workshopId as substring
+    /// 1. Steam-reported install folder for that item
+    /// 2. Direct match: workshopRoot\<workshopId>
+    /// 3. Partial match: folder containing workshopId as substring
     /// </summary>
     public static string FindWorkshopFolder(string workshopId)
     {
         if (string.IsNullOrEmpty(workshopId))
             return null;
+
+        string steamPath = GetSteamInstallFolder(workshopId);
+        if (steamPath != null)
+            return steamPath;
 
         // Try direct path first
         string directPath = Path.Combine(WorkshopRoot, workshopId);
@@ -168,6 +269,32 @@ public static class PathManager
             Plugin.LogError($"[PathManager] Error searching workshop folders: {ex.Message}");
         }
 
+        return null;
+    }
+
+    /// <summary>
+    /// The install folder Steam reports for one workshop item, or null when Steam is
+    /// unavailable, the id is not numeric, or the item is not installed.
+    /// </summary>
+    public static string GetSteamInstallFolder(string workshopId)
+    {
+        try
+        {
+            if (ApplicationManager.IsDedicatedGameServer || !SteamManager.IsInitialized)
+                return null;
+            if (!ulong.TryParse(workshopId, out ulong id))
+                return null;
+            if (SteamUGC.GetItemInstallInfo(new PublishedFileId_t(id), out ulong _, out string folder, 4096, out uint _)
+                && !string.IsNullOrEmpty(folder)
+                && Directory.Exists(folder))
+            {
+                return folder;
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[PathManager] Steam install lookup failed for {workshopId}: {ex.Message}");
+        }
         return null;
     }
 }
