@@ -5,6 +5,24 @@
 ### Added
 - **Player flags next to names.** The flag each player picked for their helmet now shows to the left of their name on the TAB scoreboard and in chat. Turn it off with "Show player flags next to names" under Scoreboard.
 - **Search in the settings menu.** Type in the box above the page list to find any setting. Matching settings show up right there and can be changed without leaving the search; click a page name to jump to it.
+- **Move the vote popups.** Vote kicks and other votes now sit just under the chat box by default, even when you've made the chat taller (before, a tall chat covered them). Turn off "Place votes below chat" under Chat to put them anywhere with the X/Y sliders.
+
+### Changed
+- **Settings sharing now includes your arena and effect choices.** With "Share Settings Analytics" on (under Privacy), the snapshot sent once per launch now also includes things like whether banners, crowd, glass and hangar are shown, skybox and puck trail values, and tape modes. Team names are never sent. Turn the toggle off to stop sharing and delete what was sent.
+
+## 2.6.2
+
+### Added
+- **Option to color whole scoreboard rows by team.** The game now marks each player's team with a thin stripe on the left of their row. Turn on "Team color fills the whole player row" under Scoreboard to get the old full-row colors back. It works with or without custom team colors.
+
+### Fixed
+- **Custom team colors on the scoreboard match the game's new look.** They now color the team stripe instead of filling the whole row.
+- **Reskin packs installed in a different Steam library now load.** Packs were only looked for next to the game, so on some setups subscribed packs never showed up. TRL now asks Steam where each item is installed.
+- **Transparent stick and tape textures are see-through again.** Since the game's Unity upgrade, the clear parts of a stick or tape texture showed as black.
+- **Custom ice is no longer washed out.** The game now lays a faint white film over the ice; it is removed while a custom ice texture is selected.
+- **The pause menu shows the server's real frame rate.** It used to say "Tick Rate: 100 Hz" on every server. It now shows the rate the server is actually set to run at.
+- **Opening the Mods menu no longer freezes the game.** The first open each session could hang for several seconds with a lot of mods installed. Mod sizes and the outdated-mod check now load in the background and fill in a moment after the menu appears.
+- **No more doubled jersey numbers in chat next to a match star.** With "Prefix player names with jersey number" on, a star player's chat line on Toaster's Rink showed their number twice.
 
 ## 2.6.1
 
