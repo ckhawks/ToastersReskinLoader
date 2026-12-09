@@ -3,6 +3,7 @@
 ## 2.6.3
 
 ### Added
+- **Player flags next to names.** The flag each player picked for their helmet now shows to the left of their name on the TAB scoreboard and in chat. Turn it off with "Show player flags next to names" under Scoreboard.
 - **Search in the settings menu.** Type in the box above the page list to find any setting. Matching settings show up right there and can be changed without leaving the search; click a page name to jump to it.
 
 ## 2.6.1

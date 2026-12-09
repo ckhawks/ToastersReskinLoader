@@ -41,6 +41,16 @@ public static class ScoreboardSection
         SettingsUI.ToggleRow(root, "Clock turns amber then red in the final 30 seconds", cfg.enableScoreboardClockColor,
             v => { cfg.enableScoreboardClockColor = v; Settings.Save(); });
 
+        SettingsUI.ToggleRow(root, "Show player flags next to names", cfg.showPlayerFlags,
+            v =>
+            {
+                cfg.showPlayerFlags = v;
+                Settings.Save();
+                ToasterReskinLoader.hud.PlayerFlags.Refresh();
+            });
+        SettingsUI.Note(root,
+            "Shows the flag each player picked for their helmet to the left of their name on the TAB scoreboard and in chat. Players without a flag, or whose identity the game is hiding, show no flag.");
+
         SettingsUI.ToggleRow(root, "Disable goal-scored screen flash", cfg.disableGoalScoredFlash,
             v => { cfg.disableGoalScoredFlash = v; Settings.Save(); });
         SettingsUI.Note(root,

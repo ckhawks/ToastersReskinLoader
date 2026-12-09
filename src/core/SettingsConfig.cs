@@ -147,6 +147,9 @@ public class SettingsConfig
     public int  scoreboardMillisecondsDigits = 3;
     public bool enableScoreboardMillisecondsLast5Only = false;
     public bool enableScoreboardClockColor   = true;
+    // Show each player's chosen helmet flag left of their name in chat and
+    // on the TAB scoreboard (hud/PlayerFlags). Experimental. Default on.
+    public bool showPlayerFlags = true;
     // Suppress the full-screen team-colored flash the game shows when a goal
     // is scored (UIOverlayManagerController.Event_Everyone_OnGoalScored →
     // FlashScreen). Only the screen flash — the goal slow-motion is a separate
