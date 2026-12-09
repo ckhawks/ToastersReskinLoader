@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using Newtonsoft.Json;
+using ToasterReskinLoader.presets;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -36,11 +37,17 @@ public static class UsageAnalyticsAPI
 
     // Non-reskin settings keys that must never be exported: remembered UI geometry /
     // search state (noise). The sensitive per-server credential dicts are already
-    // [JsonIgnore] on SettingsConfig and are skipped below; free-text team names live on
-    // the reskin Profile, not the settings snapshot, so they are never reached here.
+    // [JsonIgnore] on SettingsConfig and are skipped below.
     private static readonly HashSet<string> SettingsExclude = new()
     {
         "devConsoleX", "devConsoleY", "devConsoleW", "devConsoleH", "browserSearch",
+    };
+
+    // Profile fields that must never be exported: free-text team names are PII.
+    private static readonly HashSet<string> ProfileExclude = new()
+    {
+        "blueTeamName",
+        "redTeamName",
     };
 
     /// <summary>True if either analytics share toggle is on.</summary>
@@ -185,7 +192,8 @@ public static class UsageAnalyticsAPI
     }
 
     /// <summary>
-    /// Flattens the non-reskin mod settings (QoL SettingsConfig + ModSettings) into a
+    /// Flattens the non-reskin mod settings (QoL SettingsConfig + ModSettings + scalar
+    /// [PresetField] values on the reskin profile, group-prefixed) into a
     /// flat key -> scalar map. Skips [JsonIgnore] members (the per-server credential dicts
     /// + internal tuning knobs), excluded noise keys, and any non-scalar value.
     ///
@@ -222,7 +230,32 @@ public static class UsageAnalyticsAPI
             }
         }
 
+        // Scalar [PresetField] values on the reskin profile (arena toggles, skybox, puck FX,
+        // tape modes...). Keyed "<group>_<field>", e.g. "arena_bannersEnabled". Reskin refs
+        // and colors are non-scalar and fall out via ScalarOrNull.
+        var profile = ReskinProfileManager.currentProfile;
+        if (profile != null)
+        {
+            foreach (var f in profile.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance))
+            {
+                var attr = f.GetCustomAttribute<PresetFieldAttribute>();
+                if (attr == null) continue;
+                if (ProfileExclude.Contains(f.Name)) continue;
+                var val = ScalarOrNull(f.GetValue(profile));
+                if (val != null) dict[$"{GroupKey(attr.Group)}_{f.Name}"] = val;
+            }
+        }
+
         return dict;
+    }
+
+    /// <summary>"Puck FX" -> "puck_fx". Server keys allow only [A-Za-z0-9_].</summary>
+    private static string GroupKey(string group)
+    {
+        var sb = new StringBuilder(group.Length);
+        foreach (char c in group.ToLowerInvariant())
+            sb.Append(char.IsLetterOrDigit(c) ? c : '_');
+        return sb.ToString();
     }
 
     /// <summary>Returns the value if it's a JSON scalar we want to track, else null (skip).</summary>

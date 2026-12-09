@@ -38,8 +38,9 @@ public static class PrivacySection
 
         SettingsUI.Header(contentScrollViewContent, "Mod settings");
         SettingsUI.Note(contentScrollViewContent,
-            "Which quality-of-life toggles and options you have enabled. Internal only — " +
-            "used to see which features get used. Never surfaced publicly.");
+            "Which quality-of-life toggles and options you have enabled, plus arena and effect " +
+            "choices like hidden banners or crowd. Team names are never sent. Internal only — " +
+            "used to see which features get used and to inform game decisions. Never surfaced publicly.");
         SettingsUI.ToggleRow(contentScrollViewContent, "Share Settings Analytics",
             Plugin.modSettings.ShareSettingsAnalytics, on =>
             {
