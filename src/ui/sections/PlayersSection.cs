@@ -118,6 +118,8 @@ public static class PlayersSection
         // the team/personal tape split lands — see docs/presets-backlog.md.)
         _root.Add(SubHeading("Your stick (personal)", "Only you see this — your own stick skin and tape."));
         if (personalStick != null) RenderField(personalStick, "Your stick skin");
+        var tapeOwnershipNotice = TapesSection.CreateOwnershipNotice();
+        if (tapeOwnershipNotice != null) _root.Add(tapeOwnershipNotice);
         RenderTapeControl(_team, _role, "Blade");
         RenderTapeControl(_team, _role, "Shaft");
 

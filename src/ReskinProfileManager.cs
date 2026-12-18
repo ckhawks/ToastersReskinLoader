@@ -1069,14 +1069,14 @@ public static class ReskinProfileManager
         // Blue Team Skater
         [PresetField("Tape", "Blade mode")]
         public string blueSkaterBladeTapeMode = "Unchanged";
-        [PresetField("Tape", "Blade", ReskinType = "tape_attacker_blade")]
+        [PresetField("Tape", "Blade", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry blueSkaterBladeTape;
         [PresetField("Tape", "Blade color")]
         public Color blueSkaterBladeTapeColor = Color.white;
 
         [PresetField("Tape", "Shaft mode")]
         public string blueSkaterShaftTapeMode = "Unchanged";
-        [PresetField("Tape", "Shaft", ReskinType = "tape_attacker_shaft")]
+        [PresetField("Tape", "Shaft", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry blueSkaterShaftTape;
         [PresetField("Tape", "Shaft color")]
         public Color blueSkaterShaftTapeColor = Color.white;
@@ -1084,14 +1084,14 @@ public static class ReskinProfileManager
         // Blue Team Goalie
         [PresetField("Tape", "Blade mode")]
         public string blueGoalieBladeTapeMode = "Unchanged";
-        [PresetField("Tape", "Blade", ReskinType = "tape_goalie_blade")]
+        [PresetField("Tape", "Blade", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry blueGoalieBladeTape;
         [PresetField("Tape", "Blade color")]
         public Color blueGoalieBladeTapeColor = Color.white;
 
         [PresetField("Tape", "Shaft mode")]
         public string blueGoalieShaftTapeMode = "Unchanged";
-        [PresetField("Tape", "Shaft", ReskinType = "tape_goalie_shaft")]
+        [PresetField("Tape", "Shaft", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry blueGoalieShaftTape;
         [PresetField("Tape", "Shaft color")]
         public Color blueGoalieShaftTapeColor = Color.white;
@@ -1099,14 +1099,14 @@ public static class ReskinProfileManager
         // Red Team Skater
         [PresetField("Tape", "Blade mode")]
         public string redSkaterBladeTapeMode = "Unchanged";
-        [PresetField("Tape", "Blade", ReskinType = "tape_attacker_blade")]
+        [PresetField("Tape", "Blade", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry redSkaterBladeTape;
         [PresetField("Tape", "Blade color")]
         public Color redSkaterBladeTapeColor = Color.white;
 
         [PresetField("Tape", "Shaft mode")]
         public string redSkaterShaftTapeMode = "Unchanged";
-        [PresetField("Tape", "Shaft", ReskinType = "tape_attacker_shaft")]
+        [PresetField("Tape", "Shaft", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry redSkaterShaftTape;
         [PresetField("Tape", "Shaft color")]
         public Color redSkaterShaftTapeColor = Color.white;
@@ -1114,14 +1114,14 @@ public static class ReskinProfileManager
         // Red Team Goalie
         [PresetField("Tape", "Blade mode")]
         public string redGoalieBladeTapeMode = "Unchanged";
-        [PresetField("Tape", "Blade", ReskinType = "tape_goalie_blade")]
+        [PresetField("Tape", "Blade", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry redGoalieBladeTape;
         [PresetField("Tape", "Blade color")]
         public Color redGoalieBladeTapeColor = Color.white;
 
         [PresetField("Tape", "Shaft mode")]
         public string redGoalieShaftTapeMode = "Unchanged";
-        [PresetField("Tape", "Shaft", ReskinType = "tape_goalie_shaft")]
+        [PresetField("Tape", "Shaft", ReskinType = "tape")]
         public ReskinRegistry.ReskinEntry redGoalieShaftTape;
         [PresetField("Tape", "Shaft color")]
         public Color redGoalieShaftTapeColor = Color.white;

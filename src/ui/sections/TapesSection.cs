@@ -107,10 +107,25 @@ public static class TapesSection
         container.Add(textureRow);
     }
 
+    // Shown above tape controls when the player owns no tape in the game, since TRL tape
+    // is not applied until they do.
+    public static Label CreateOwnershipNotice()
+    {
+        if (StickTapeSwapper.OwnsAnyVanillaTape()) return null;
+        var notice = UITools.CreateConfigurationLabel(StickTapeSwapper.OwnershipRequirement);
+        notice.style.color = new Color(1f, 0.75f, 0.3f);
+        notice.style.whiteSpace = WhiteSpace.Normal;
+        notice.style.marginTop = 8;
+        return notice;
+    }
+
     public static void CreateSection(VisualElement contentScrollViewContent)
     {
         void showStick() { ChangingRoomHelper.ShowStick(); }
         contentScrollViewContent.schedule.Execute(showStick).ExecuteLater(2);
+
+        var ownershipNotice = CreateOwnershipNotice();
+        if (ownershipNotice != null) contentScrollViewContent.Add(ownershipNotice);
 
         // Blue Team Skaters
         Label blueSkaterTitle = new Label("Blue Team Skaters");
@@ -122,7 +137,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Blade Tape",
-            "tape_attacker_blade",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.blueSkaterBladeTapeMode,
             ReskinProfileManager.currentProfile.blueSkaterBladeTape,
             ReskinProfileManager.currentProfile.blueSkaterBladeTapeColor,
@@ -144,7 +159,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Shaft Tape",
-            "tape_attacker_shaft",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.blueSkaterShaftTapeMode,
             ReskinProfileManager.currentProfile.blueSkaterShaftTape,
             ReskinProfileManager.currentProfile.blueSkaterShaftTapeColor,
@@ -173,7 +188,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Blade Tape",
-            "tape_goalie_blade",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.blueGoalieBladeTapeMode,
             ReskinProfileManager.currentProfile.blueGoalieBladeTape,
             ReskinProfileManager.currentProfile.blueGoalieBladeTapeColor,
@@ -195,7 +210,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Shaft Tape",
-            "tape_goalie_shaft",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.blueGoalieShaftTapeMode,
             ReskinProfileManager.currentProfile.blueGoalieShaftTape,
             ReskinProfileManager.currentProfile.blueGoalieShaftTapeColor,
@@ -224,7 +239,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Blade Tape",
-            "tape_attacker_blade",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.redSkaterBladeTapeMode,
             ReskinProfileManager.currentProfile.redSkaterBladeTape,
             ReskinProfileManager.currentProfile.redSkaterBladeTapeColor,
@@ -246,7 +261,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Shaft Tape",
-            "tape_attacker_shaft",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.redSkaterShaftTapeMode,
             ReskinProfileManager.currentProfile.redSkaterShaftTape,
             ReskinProfileManager.currentProfile.redSkaterShaftTapeColor,
@@ -275,7 +290,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Blade Tape",
-            "tape_goalie_blade",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.redGoalieBladeTapeMode,
             ReskinProfileManager.currentProfile.redGoalieBladeTape,
             ReskinProfileManager.currentProfile.redGoalieBladeTapeColor,
@@ -297,7 +312,7 @@ public static class TapesSection
         CreateTapeControls(
             contentScrollViewContent,
             "Shaft Tape",
-            "tape_goalie_shaft",
+            StickTapeSwapper.TapeReskinType,
             ReskinProfileManager.currentProfile.redGoalieShaftTapeMode,
             ReskinProfileManager.currentProfile.redGoalieShaftTape,
             ReskinProfileManager.currentProfile.redGoalieShaftTapeColor,

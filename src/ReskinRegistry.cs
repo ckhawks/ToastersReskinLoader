@@ -15,7 +15,17 @@ public static class ReskinRegistry
 {
     public static List<ReskinPack> reskinPacks = new List<ReskinPack>();
     public readonly static List<string> ReskinTypes =
-        new List<string>{"stick_attacker", "stick_goalie", "net", "puck", "rink_ice", "jersey_torso", "jersey_groin", "legpad", "helmet", "goalie_mask", "tape_attacker_blade", "tape_attacker_shaft", "tape_goalie_blade", "tape_goalie_shaft" }; // , "arena"
+        new List<string>{"stick_attacker", "stick_goalie", "net", "puck", "rink_ice", "jersey_torso", "jersey_groin", "legpad", "helmet", "goalie_mask", "tape" }; // , "arena"
+
+    // Per-part tape images from before b1676, which winds tape in code. They no longer map onto
+    // anything, so they are skipped with a clear message instead of "Unknown reskin type".
+    private static readonly HashSet<string> LegacyTapeTypes = new HashSet<string>
+    {
+        "tape_attacker_blade",
+        "tape_attacker_shaft",
+        "tape_goalie_blade",
+        "tape_goalie_shaft",
+    };
 
     public static void ReloadPacks()
     {
@@ -117,6 +127,11 @@ public static class ReskinRegistry
                 // make paths absolute
                 foreach (var skin in pack.Reskins)
                 {
+                    if (LegacyTapeTypes.Contains(skin.Type))
+                    {
+                        Plugin.LogWarning($"   - Skipping '{skin.Name}' ({skin.Type}): per-part tape reskins are not supported as of B1676. Tape reskins now use the \"tape\" type.");
+                        continue;
+                    }
                     if (!ReskinTypes.Contains(skin.Type))
                     {
                         Plugin.Log($"   - Unknown reskin type: {skin.Type}");
