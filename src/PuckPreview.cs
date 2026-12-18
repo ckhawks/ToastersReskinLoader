@@ -153,7 +153,7 @@ public static class PuckPreview
 
     private static Transform FindCameraAnchor()
     {
-        var cam = Object.FindObjectsByType<LockerRoomCamera>(FindObjectsSortMode.None).FirstOrDefault();
+        var cam = Object.FindObjectsByType<LockerRoomCamera>().FirstOrDefault();
         if (cam == null) return null;
         _camera = cam.GetComponentInChildren<Camera>(true);
         return _camera != null ? _camera.transform : cam.transform;

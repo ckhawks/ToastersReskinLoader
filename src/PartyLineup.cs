@@ -208,9 +208,9 @@ public static class PartyLineup
         ChangingRoomHelper.Scan();
 
         // Find the original player and stick to clone
-        var origPlayer = Object.FindObjectsByType<LockerRoomPlayer>(FindObjectsSortMode.None)
+        var origPlayer = Object.FindObjectsByType<LockerRoomPlayer>()
             .FirstOrDefault(p => !partyPlayerClones.Contains(p));
-        var origStick = Object.FindObjectsByType<LockerRoomStick>(FindObjectsSortMode.None)
+        var origStick = Object.FindObjectsByType<LockerRoomStick>()
             .FirstOrDefault(s => !partyStickClones.Contains(s));
 
         if (origPlayer == null)

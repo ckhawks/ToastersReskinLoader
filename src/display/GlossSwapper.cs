@@ -60,10 +60,10 @@ public static class GlossSwapper
     {
         if (!ShouldScan()) return;
 
-        var meshes = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
+        var meshes = Object.FindObjectsByType<MeshRenderer>();
         foreach (var r in meshes) ProcessRenderer(r);
 
-        var skinned = Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None);
+        var skinned = Object.FindObjectsByType<SkinnedMeshRenderer>();
         foreach (var r in skinned) ProcessRenderer(r);
     }
 
@@ -217,7 +217,7 @@ public static class GlossSwapper
         var cfg = Cfg;
         if (cfg == null) return;
 
-        var probes = Object.FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None);
+        var probes = Object.FindObjectsByType<ReflectionProbe>();
         float mul = cfg.reflectionReduceEnabled ? Mathf.Clamp01(cfg.reflectionIntensity) : 1f;
 
         foreach (var p in probes)

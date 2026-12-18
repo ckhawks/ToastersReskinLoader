@@ -55,7 +55,7 @@ public static class PatchClientChat
 
         using (StreamWriter writer = new StreamWriter(filePath, false))
         {
-            Object[] allObjects = UnityEngine.Object.FindObjectsByType(typeof(GameObject), FindObjectsSortMode.None);
+            Object[] allObjects = UnityEngine.Object.FindObjectsByType(typeof(GameObject));
 
             foreach (var obj in allObjects)
             {

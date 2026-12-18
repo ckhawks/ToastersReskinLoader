@@ -76,7 +76,7 @@ public static class IceSwapper
         MeshRenderer iceTop = iceTopGameObject != null ? iceTopGameObject.GetComponent<MeshRenderer>() : null;
 
         int changed = 0;
-        foreach (MeshDecal decal in UnityEngine.Object.FindObjectsByType<MeshDecal>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (MeshDecal decal in UnityEngine.Object.FindObjectsByType<MeshDecal>(FindObjectsInactive.Include))
         {
             MeshRenderer target = decal.Target;
             if (target == null || (target != iceBottom && target != iceTop))

@@ -528,7 +528,7 @@ public static class ChangingRoomHelper
 
         if (lockerRoomStick == null)
         {
-            var sticks = Object.FindObjectsByType<LockerRoomStick>(FindObjectsSortMode.None);
+            var sticks = Object.FindObjectsByType<LockerRoomStick>();
             foreach (var s in sticks)
             {
                 if (!PartyLineup.IsPartyStickClone(s))
@@ -541,13 +541,13 @@ public static class ChangingRoomHelper
 
         if (lockerRoomCamera == null)
         {
-            var cameras = Object.FindObjectsByType<LockerRoomCamera>(FindObjectsSortMode.None);
+            var cameras = Object.FindObjectsByType<LockerRoomCamera>();
             if (cameras.Length > 0) lockerRoomCamera = cameras[0];
         }
 
         if (lockerRoomPlayer == null)
         {
-            var players = Object.FindObjectsByType<LockerRoomPlayer>(FindObjectsSortMode.None);
+            var players = Object.FindObjectsByType<LockerRoomPlayer>();
             foreach (var p in players)
             {
                 if (!PartyLineup.IsPartyPlayerClone(p))

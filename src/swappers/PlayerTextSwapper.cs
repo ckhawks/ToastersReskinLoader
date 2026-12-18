@@ -111,7 +111,7 @@ public static class PlayerTextSwapper
 
     public static void UpdateTeamLettering(PlayerTeam team, PlayerRole? role = null)
     {
-        var players = UnityEngine.Object.FindObjectsByType<Player>(FindObjectsSortMode.None);
+        var players = UnityEngine.Object.FindObjectsByType<Player>();
         foreach (var player in players)
         {
             if (player.Team == team)

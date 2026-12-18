@@ -54,7 +54,7 @@ public static class VanillaUIRetheme
         if (active) return;
         active = true;
 
-        foreach (var doc in UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsSortMode.None))
+        foreach (var doc in UnityEngine.Object.FindObjectsByType<UIDocument>())
             HookDocument(doc);
 
         EventManager.Subscribe<UIReady>(OnUIReady);

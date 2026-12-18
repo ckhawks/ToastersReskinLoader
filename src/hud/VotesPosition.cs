@@ -68,7 +68,7 @@ internal static class VotesPosition
     private static VisualElement GetVotes()
     {
         if (_votes != null && _votes.panel != null) return _votes;
-        var view = UnityEngine.Object.FindFirstObjectByType<UIVotes>(FindObjectsInactive.Include);
+        var view = UnityEngine.Object.FindAnyObjectByType<UIVotes>(FindObjectsInactive.Include);
         _votes = view?.View?.Q<VisualElement>("Votes");
         return _votes;
     }

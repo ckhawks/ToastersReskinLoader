@@ -22,7 +22,7 @@ internal static class ChatViewLocator
         get
         {
             if (_chat == null)
-                _chat = UnityEngine.Object.FindFirstObjectByType<UIChat>(FindObjectsInactive.Include);
+                _chat = UnityEngine.Object.FindAnyObjectByType<UIChat>(FindObjectsInactive.Include);
             return _chat;
         }
     }

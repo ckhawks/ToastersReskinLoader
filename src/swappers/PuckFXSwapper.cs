@@ -35,7 +35,7 @@ public static class PuckFXSwapper
     {
         try
         {
-            PostProcessing ppm = Object.FindFirstObjectByType<PostProcessing>();
+            PostProcessing ppm = Object.FindAnyObjectByType<PostProcessing>();
             if (ppm == null)
             {
                 Plugin.LogWarning("PostProcessing not found, cannot set puck outline.");
@@ -278,7 +278,7 @@ public static class PuckFXSwapper
         // Apply verticality line + elevation indicator to all active indicators
         try
         {
-            var indicators = Object.FindObjectsByType<PuckElevationIndicator>(FindObjectsSortMode.None);
+            var indicators = Object.FindObjectsByType<PuckElevationIndicator>();
             foreach (var indicator in indicators)
             {
                 UpdateVerticalityLine(indicator);
@@ -338,7 +338,7 @@ public static class PuckFXSwapper
     {
         try
         {
-            PostProcessing ppm = Object.FindFirstObjectByType<PostProcessing>();
+            PostProcessing ppm = Object.FindAnyObjectByType<PostProcessing>();
             if (ppm == null)
             {
                 Plugin.LogWarning("PostProcessing not found, cannot set puck silhouette color.");

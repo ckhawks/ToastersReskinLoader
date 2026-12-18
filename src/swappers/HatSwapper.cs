@@ -440,7 +440,7 @@ namespace ToasterReskinLoader.swappers
 
         private static Transform FindLockerRoomBlade()
         {
-            var stickMeshes = UnityEngine.Object.FindObjectsByType<StickMesh>(FindObjectsSortMode.None);
+            var stickMeshes = UnityEngine.Object.FindObjectsByType<StickMesh>();
             foreach (var sm in stickMeshes)
             {
                 if (sm.gameObject.activeInHierarchy && sm.BladeCollider != null)

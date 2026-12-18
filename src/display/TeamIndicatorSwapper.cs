@@ -45,7 +45,7 @@ public static class TeamIndicatorSwapper
         bar.style.backgroundColor = StyleKeyword.Null;
     }
 
-    private static UIHUD FindHud() => UnityEngine.Object.FindFirstObjectByType<UIHUD>();
+    private static UIHUD FindHud() => UnityEngine.Object.FindAnyObjectByType<UIHUD>();
 
     /// <summary>
     /// Re-applies the custom team color to the native bar for the local player's

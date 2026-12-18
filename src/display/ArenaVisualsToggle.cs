@@ -40,7 +40,7 @@ public static class ArenaVisualsToggle
     private static GameObject FindArenaRoot()
     {
         if (_cachedArenaRoot != null) return _cachedArenaRoot;
-        var all = UnityEngine.Object.FindObjectsByType<GameObject>(UnityEngine.FindObjectsSortMode.None);
+        var all = UnityEngine.Object.FindObjectsByType<GameObject>();
         foreach (var go in all)
         {
             if (NameMatchesArenaRoot(go.name))
@@ -93,7 +93,7 @@ public static class ArenaVisualsToggle
 
         try
         {
-            var allObjects = UnityEngine.Object.FindObjectsByType<GameObject>(UnityEngine.FindObjectsSortMode.None);
+            var allObjects = UnityEngine.Object.FindObjectsByType<GameObject>();
             foreach (var go in allObjects)
             {
                 string name = go.name;
@@ -225,7 +225,7 @@ public static class ArenaVisualsToggle
                 }
             }
 
-            var allAudio = UnityEngine.Object.FindObjectsByType<AudioSource>(UnityEngine.FindObjectsSortMode.None);
+            var allAudio = UnityEngine.Object.FindObjectsByType<AudioSource>();
             foreach (var audio in allAudio)
             {
                 var name = audio.gameObject.name;
