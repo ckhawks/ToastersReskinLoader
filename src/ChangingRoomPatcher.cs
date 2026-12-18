@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 using ToasterReskinLoader.swappers;
+using ToasterReskinLoader.ui;
 using ToasterReskinLoader.ui.sections;
 using UnityEngine;
 
@@ -58,7 +59,8 @@ namespace ToasterReskinLoader
                     ApplyLegPadsToPlayerMesh(playerMesh, team);
 
                     // Apply body model swap to locker room preview
-                    GenderSwapper.ApplyToPlayerMesh(playerMesh, PlayerCustomizationSection.IsFemaleBodyType);
+                    bool vanillaAppearance = VanillaAppearanceMode.IsActive;
+                    GenderSwapper.ApplyToPlayerMesh(playerMesh, !vanillaAppearance && PlayerCustomizationSection.IsFemaleBodyType);
 
                     if (role == PlayerRole.Goalie)
                     {
@@ -70,7 +72,7 @@ namespace ToasterReskinLoader
                     }
 
                     for (int slot = 0; slot < HatSwapper.SLOT_COUNT; slot++)
-                        HatSwapper.AttachToPlayerMesh(playerMesh, PlayerCustomizationSection.SelectedHatInSlot(slot), slot);
+                        HatSwapper.AttachToPlayerMesh(playerMesh, vanillaAppearance ? -1 : PlayerCustomizationSection.SelectedHatInSlot(slot), slot);
                 }
                 catch (Exception e)
                 {

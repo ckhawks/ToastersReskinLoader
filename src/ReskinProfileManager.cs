@@ -335,8 +335,35 @@ public static class ReskinProfileManager
     /// surface save state to the user need to know, since the failure is otherwise silent
     /// (it only reaches the log).
     /// </summary>
+    // While the vanilla Appearance menu is open the locker room shows a blank profile, so the
+    // menu's own choices are visible (see ui/VanillaAppearanceMode). The real profile waits
+    // here, and nothing is saved until it is back.
+    private static Profile suspendedProfile;
+
+    public static bool IsSuspended => suspendedProfile != null;
+
+    public static void Suspend()
+    {
+        if (IsSuspended) return;
+        suspendedProfile = currentProfile;
+        currentProfile = new Profile();
+    }
+
+    public static void Resume()
+    {
+        if (!IsSuspended) return;
+        currentProfile = suspendedProfile;
+        suspendedProfile = null;
+    }
+
     public static bool SaveProfile()
     {
+        if (IsSuspended)
+        {
+            Plugin.LogDebug("Reskin profile not saved: it is suspended while the vanilla Appearance menu is open.");
+            return true;
+        }
+
         try
         {
             // Profile serializes directly to the legacy wire shape via ProfileContractResolver.

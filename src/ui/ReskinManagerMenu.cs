@@ -181,6 +181,8 @@ public static class ReskinManagerMenu
         // The game screens behind the menu (main menu + footer, or pause menu + game state +
         // minimap in game) hide themselves through the ShouldBeVisible postfixes while IsOpen,
         // and the menu view frees the mouse while visible.
+        // TRL edits must land on the real profile, not the blank one shown in the vanilla menu.
+        VanillaAppearanceMode.Exit();
         IsOpen = true;
         EnsureView();
 

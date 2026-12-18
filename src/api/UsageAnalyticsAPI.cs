@@ -102,6 +102,10 @@ public static class UsageAnalyticsAPI
     private static IEnumerator DebouncedPost()
     {
         yield return new WaitForSeconds(SEND_DELAY);
+        // The vanilla Appearance menu swaps in a blank profile; sending that would erase
+        // the user's stored equips server-side. Wait for the real one.
+        while (ReskinProfileManager.IsSuspended)
+            yield return null;
         pendingPost = null;
         yield return SendAnalytics();
     }

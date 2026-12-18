@@ -124,6 +124,7 @@ public class Plugin : IPuckPlugin
                 ToasterReskinLoader.hud.VotesPosition.Apply();
                 MinimapSwapper.ApplyRefreshRate();
                 ToasterReskinLoader.diagnostics.WorkshopUpdateChecker.Initialize();
+                SafeInit("VanillaAppearanceMode", ToasterReskinLoader.ui.VanillaAppearanceMode.Initialize);
                 SwapperManager.SetupMatchmakingListeners();
                 PartyLineup.Initialize();
 
@@ -213,6 +214,7 @@ public class Plugin : IPuckPlugin
         try
         {
             Plugin.Log($"Disabling...");
+            ToasterReskinLoader.ui.VanillaAppearanceMode.Exit();
             BetterFriendsList.Disable();
             ToasterReskinLoader.social.friendspanel.FriendsBoard.Disable();
             ToasterReskinLoader.social.probe.ProbePing.Disable();
