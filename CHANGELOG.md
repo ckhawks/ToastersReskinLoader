@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.7.0
+
+### Changed
+- **Updated for Puck b1692.**
+- **Tape reskins work differently, and old tape packs no longer load.** The game now winds stick tape around the stick instead of using a modelled tape. A tape reskin is now one square image printed along the tape, using the new `tape` type, and any tape reskin can go on any blade or shaft. The old per-part tape types (`tape_attacker_blade` and the rest) are skipped, and pack makers need to remake those tapes with the new template.
+- **TRL tapes need a tape from the game.** Own at least one tape in Puck to use TRL tapes. TRL keeps the game's tape shape and changes only the print or colour.
+- **The vanilla Appearance menu shows your synced vanilla look.** While it's open, TRL customizations are hidden so you can see what other players see. They come back when you leave.
+
+### Added
+- **Enable Speakers** (Arena): hides the speaker models hanging in the hangar. The music still plays.
+- **Enable Holiday Lights** (Arena): hides the string lights. The holiday snow and sky are hidden along with the hangar.
+
 ## 2.6.3
 
 ### Added
