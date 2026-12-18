@@ -50,6 +50,9 @@ public static class ArenaSwapper
         {
             Plugin.LogError($"Error when updating hanger state: {e.Message}");
         }
+
+        // The holiday snow and sky go with the building.
+        UpdateHolidayDecorations();
     }
 
     public static void UpdateScoreboardState()
@@ -109,6 +112,98 @@ public static class ArenaSwapper
         }
     }
 
+    // B1692+ hangs four speaker models from the hangar ridge ("Speaker Blue Inner",
+    // "Speaker Red Outer", ...). Each also carries the music AudioSource under
+    // "Sounds/Music Sound", so only the renderers are hidden — never SetActive(false),
+    // which would silence the rink music.
+    private const string SpeakerNamePrefix = "Speaker ";
+    private static readonly List<Renderer> hiddenSpeakerRenderers = new List<Renderer>();
+
+    public static void UpdateSpeakersState()
+    {
+        try
+        {
+            if (ReskinProfileManager.currentProfile.speakersEnabled)
+            {
+                foreach (var r in hiddenSpeakerRenderers)
+                    if (r != null) r.enabled = true;
+                hiddenSpeakerRenderers.Clear();
+                return;
+            }
+
+            foreach (var t in Object.FindObjectsByType<Transform>())
+            {
+                if (!t.name.StartsWith(SpeakerNamePrefix, StringComparison.Ordinal)) continue;
+                foreach (var r in t.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r.enabled) { r.enabled = false; hiddenSpeakerRenderers.Add(r); }
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"Error when updating speakers state: {e.Message}");
+        }
+    }
+
+    // Arena holiday decorations (b1692), each a HolidayDecoration under the "Hangar" root:
+    //   "Christmas Lights" — string lights, own toggle (holidayLightsEnabled).
+    //   "Christmas Snow" and "Christmas Sky" (a SkyboxOverride) — go with the hangar toggle;
+    //   snow and a holiday sky with no building around them looked wrong.
+    // The locker room's "Christmas Tree" is also a HolidayDecoration but holds the claimable
+    // presents, so it is left alone. HolidayDecoration.ShowFor re-activates the object on
+    // every HolidayChanged, so the hide lives in a postfix on it; updating re-runs ShowFor.
+    private const string ChristmasLightsName = "Christmas Lights";
+    private static readonly string[] HangarDecorationNames =
+    {
+        "Christmas Snow",
+        "Christmas Sky",
+    };
+    private static readonly MethodInfo _holidayDecorationShowForMethod =
+        AccessTools.Method(typeof(HolidayDecoration), "ShowFor");
+
+    public static void UpdateHolidayLightsState() => UpdateHolidayDecorations();
+
+    private static void UpdateHolidayDecorations()
+    {
+        try
+        {
+            foreach (var decoration in Object.FindObjectsByType<HolidayDecoration>(
+                         FindObjectsInactive.Include))
+            {
+                if (decoration.name != ChristmasLightsName && !HangarDecorationNames.Contains(decoration.name))
+                    continue;
+                _holidayDecorationShowForMethod.Invoke(decoration, new object[] { GlobalStateManager.Holiday });
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"Error when updating holiday decorations: {e.Message}");
+        }
+
+        // Switching the holiday sky on or off swaps RenderSettings.skybox.
+        SkyboxSwapper.UpdateSkybox();
+    }
+
+    private static bool IsHiddenByProfile(HolidayDecoration decoration)
+    {
+        var profile = ReskinProfileManager.currentProfile;
+        if (decoration.name == ChristmasLightsName) return !profile.holidayLightsEnabled;
+        if (HangarDecorationNames.Contains(decoration.name)) return !profile.hangarEnabled;
+        return false;
+    }
+
+    [HarmonyPatch(typeof(HolidayDecoration), "ShowFor")]
+    public static class HolidayDecorationShowForPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(HolidayDecoration __instance)
+        {
+            if (IsHiddenByProfile(__instance))
+                __instance.gameObject.SetActive(false);
+        }
+    }
+
     // B1494 added four hanging banners (Blue Left/Right, Red Left/Right), all
     // children of one "Banners" node in the level prefab.
     private static string[] namesOfBannerObjects = new[]
@@ -148,10 +243,10 @@ public static class ArenaSwapper
     /// deactivates them, and optionally runs an extra action on each (e.g. disable renderers).
     /// </summary>
     private static void HideObjectsByName(string[] names, List<GameObject> trackingList,
-        Action<GameObject> onHide = null)
+        Action<GameObject> onHide = null, Predicate<GameObject> skip = null)
     {
         UnityEngine.Object[] allObjects =
-            UnityEngine.Object.FindObjectsByType(typeof(GameObject), FindObjectsSortMode.None);
+            UnityEngine.Object.FindObjectsByType(typeof(GameObject));
 
         foreach (Object obj in allObjects)
         {
@@ -159,7 +254,7 @@ public static class ArenaSwapper
             if (gameObject == null || gameObject.transform == null)
                 continue;
 
-            if (names.Contains(gameObject.name))
+            if (names.Contains(gameObject.name) && (skip == null || !skip(gameObject)))
             {
                 if (!trackingList.Contains(gameObject))
                     trackingList.Add(gameObject);
@@ -209,7 +304,7 @@ public static class ArenaSwapper
     private static void HideCrowdObjects()
     {
         // Crowd people via the CrowdManager/CrowdMember system.
-        foreach (var member in Object.FindObjectsByType<CrowdMember>(FindObjectsSortMode.None))
+        foreach (var member in Object.FindObjectsByType<CrowdMember>())
         {
             if (member != null && member.gameObject.activeSelf)
             {
@@ -232,9 +327,13 @@ public static class ArenaSwapper
         hiddenBoothRenderers.Clear();
     }
 
+    // B1692's "Hangar" root holds the building model ("hangar") next to the holiday
+    // decorations (lights, snow, sky), which have their own toggle. Skip any matched
+    // container that holds a decoration; its building child is hidden by name anyway.
     public static void HideOutdoorObjects() =>
         HideObjectsByName(namesOfOutdoorObjects, hiddenOutdoorObjects,
-            go => SetMeshRendererEnabled(go, false));
+            go => SetMeshRendererEnabled(go, false),
+            go => go.GetComponentInChildren<HolidayDecoration>(true) != null);
 
     public static void ShowOutdoorObjects() =>
         ShowTrackedObjects(hiddenOutdoorObjects,
@@ -308,7 +407,7 @@ public static class ArenaSwapper
     private static List<MeshRenderer> FindRenderersByMaterial(params string[] materialNames)
     {
         var result = new List<MeshRenderer>();
-        foreach (var mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        foreach (var mr in Object.FindObjectsByType<MeshRenderer>())
         {
             if (mr == null) continue;
             var mats = mr.sharedMaterials;
@@ -423,7 +522,7 @@ public static class ArenaSwapper
 
             // Get all CrowdPosition objects and re-register them
             // First, unregister all existing ones
-            CrowdPosition[] positions = Object.FindObjectsByType<CrowdPosition>(FindObjectsSortMode.None);
+            CrowdPosition[] positions = Object.FindObjectsByType<CrowdPosition>();
             foreach (var pos in positions)
             {
                 _unregisterCrowdPositionMethod.Invoke(crowdManager, new object[] { pos });
@@ -454,7 +553,7 @@ public static class ArenaSwapper
         {
             // Find all GameObjects in the scene
             UnityEngine.Object[] allObjects =
-                UnityEngine.Object.FindObjectsByType(typeof(GameObject), FindObjectsSortMode.None);
+                UnityEngine.Object.FindObjectsByType(typeof(GameObject));
 
             ReskinRegistry.ReskinEntry reskinEntry = ReskinProfileManager.currentProfile.net;
 
@@ -511,7 +610,7 @@ public static class ArenaSwapper
     {
         try
         {
-            var goals = Object.FindObjectsByType(typeof(Goal), FindObjectsSortMode.None);
+            var goals = Object.FindObjectsByType(typeof(Goal));
             var profile = ReskinProfileManager.currentProfile;
 
             foreach (Object obj in goals)

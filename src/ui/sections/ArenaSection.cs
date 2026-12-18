@@ -132,6 +132,38 @@ public static class ArenaSection
         );
         bannersRow.Add(bannersToggle);
         contentScrollViewContent.Add(bannersRow);
+
+        VisualElement speakersRow = UITools.CreateConfigurationRow();
+        speakersRow.Add(UITools.CreateConfigurationLabel("Enable Speakers"));
+
+        Toggle speakersToggle = UITools.CreateConfigurationCheckbox(ReskinProfileManager.currentProfile.speakersEnabled);
+        speakersToggle.value = ReskinProfileManager.currentProfile.speakersEnabled;
+        speakersToggle.RegisterCallback<ChangeEvent<bool>>(
+            new EventCallback<ChangeEvent<bool>>(evt =>
+            {
+                ReskinProfileManager.currentProfile.speakersEnabled = evt.newValue;
+                ReskinProfileManager.SaveProfile();
+                ArenaSwapper.UpdateSpeakersState();
+            })
+        );
+        speakersRow.Add(speakersToggle);
+        contentScrollViewContent.Add(speakersRow);
+
+        VisualElement holidayLightsRow = UITools.CreateConfigurationRow();
+        holidayLightsRow.Add(UITools.CreateConfigurationLabel("Enable Holiday Lights"));
+
+        Toggle holidayLightsToggle = UITools.CreateConfigurationCheckbox(ReskinProfileManager.currentProfile.holidayLightsEnabled);
+        holidayLightsToggle.value = ReskinProfileManager.currentProfile.holidayLightsEnabled;
+        holidayLightsToggle.RegisterCallback<ChangeEvent<bool>>(
+            new EventCallback<ChangeEvent<bool>>(evt =>
+            {
+                ReskinProfileManager.currentProfile.holidayLightsEnabled = evt.newValue;
+                ReskinProfileManager.SaveProfile();
+                ArenaSwapper.UpdateHolidayLightsState();
+            })
+        );
+        holidayLightsRow.Add(holidayLightsToggle);
+        contentScrollViewContent.Add(holidayLightsRow);
         
         var iceReskins = ReskinRegistry.GetReskinChoices("rink_ice", out var unchangedIce);
         UITools.AddReskinDropdownRow(contentScrollViewContent, "Ice", iceReskins,

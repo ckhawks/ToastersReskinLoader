@@ -344,6 +344,8 @@ public static class SwapperManager
         ("Scoreboard",        ArenaSwapper.UpdateScoreboardState),
         ("Glass",             ArenaSwapper.UpdateGlassState),
         ("Banners",           ArenaSwapper.UpdateBannersState),
+        ("Speakers",          ArenaSwapper.UpdateSpeakersState),
+        ("HolidayLights",     ArenaSwapper.UpdateHolidayLightsState),
         ("Boards",            ArenaSwapper.UpdateBoards),
         ("GlassAndPillars",   ArenaSwapper.UpdateGlassAndPillars),
         ("Spectators",        ArenaSwapper.UpdateSpectators),

@@ -1042,6 +1042,10 @@ public static class ReskinProfileManager
         public bool scoreboardEnabled = true;
         [PresetField("Arena", "Banners enabled")]
         public bool bannersEnabled = true;
+        [PresetField("Arena", "Speakers enabled")]
+        public bool speakersEnabled = true;
+        [PresetField("Arena", "Holiday lights enabled")]
+        public bool holidayLightsEnabled = true;
         [PresetField("Arena", "Ice", ReskinType = "rink_ice")]
         public ReskinRegistry.ReskinEntry ice;
         [PresetField("Arena", "Ice smoothness")]

@@ -12,14 +12,25 @@ public static class SkyboxSwapper
     {
         try
         {
+            // A holiday sky (b1692 SkyboxOverride, e.g. "Christmas Sky") replaces the scene's
+            // sky while it is active. TRL's settings are for the scene's own procedural sky,
+            // so leave a holiday sky showing instead of cloning over it.
+            var holidaySky = UnityEngine.Object.FindAnyObjectByType<SkyboxOverride>();
+            if (holidaySky != null && holidaySky.isActiveAndEnabled && holidaySky.Skybox != null)
+            {
+                RenderSettings.skybox = holidaySky.Skybox;
+                return;
+            }
+
             if (RenderSettings.skybox == null)
             {
                 Plugin.LogWarning("No skybox material found in RenderSettings.");
                 return;
             }
 
-            // Cache the original skybox on first call so we always clone from it
-            if (_originalSkybox == null)
+            // Whatever is showing, unless it is our own instance, is the scene's sky: a new
+            // scene or a holiday sky switching off puts the scene's sky back.
+            if (RenderSettings.skybox != _skyboxInstance)
             {
                 _originalSkybox = RenderSettings.skybox;
             }
