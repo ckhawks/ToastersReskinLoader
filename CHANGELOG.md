@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.1
+
+### Fixed
+- **No more caution icon on resource packs in the Mods menu.** The game marked every resource pack as out of date because packs don't ship a game-version folder. Code mods still show the icon when they really are out of date.
+
 ## 2.7.0
 
 ### Changed
