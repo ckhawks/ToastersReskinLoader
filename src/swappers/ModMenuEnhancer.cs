@@ -1105,6 +1105,16 @@ namespace ToasterReskinLoader.swappers
             string entryName = GetTitle(entry);
             string entryType = IsLocalPlugin(entry) ? "Plugin" : "Mod";
 
+            // Vanilla shows its caution icon when a mod has no B<version> content folder.
+            // Resource packs never ship one (there's no DLL to version), so mark the row
+            // compatible. Set on the UI.Mod itself rather than hiding the icon, because
+            // UI.Mod.Refresh re-shows it on every re-attach (ApplyFilters re-parents rows).
+            if (entry is Mod packMod && IsResourcePack(packMod.Path))
+            {
+                var uiMod = element.Q<global::UI.Mod>();
+                if (uiMod != null) uiMod.IsCompatible = true;
+            }
+
             var desc = element.Q<Label>("DescriptionLabel");
             var preview = element.Q<VisualElement>("Preview");
 
