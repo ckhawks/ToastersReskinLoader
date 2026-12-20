@@ -28,6 +28,28 @@ public static class PatchPlayerUsernameColors
     // the tracking set doesn't accumulate stale entries.
     public static void ResetTracking() => PatchUpdate._applied.Clear();
 
+    // Plugin-disable revert: clears our inline color from every floating username label
+    // (the game never colors them inline) and forgets the tracked views.
+    public static void Teardown()
+    {
+        try
+        {
+            var ui = GameSingleton<UIManager>.Instance;
+            var usernames = ui != null ? ui.GetComponent<UIUsernames>() : null;
+            if (usernames != null && _rowsField?.GetValue(usernames) is KeyedElementList<PlayerBody> rows)
+            {
+                foreach (var kvp in rows)
+                {
+                    var label = kvp.Value?.Q<Label>("UsernameLabel");
+                    if (label != null) label.style.color = new StyleColor(StyleKeyword.Null);
+                }
+            }
+        }
+        catch (System.Exception e) { Plugin.LogWarning("[UsernameColors] teardown failed: " + e.Message); }
+
+        PatchUpdate._applied.Clear();
+    }
+
     private static Color GetTeamColor(PlayerTeam team)
     {
         // Use the user's custom team color when custom team colors are enabled;

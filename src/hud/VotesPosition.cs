@@ -43,6 +43,33 @@ internal static class VotesPosition
         }
     }
 
+    // Plugin-disable revert: stops following the chat and hands the votes box's left /
+    // top / translate back to the game's USS (the game sets none of them inline).
+    public static void Teardown()
+    {
+        try
+        {
+            _watchedChat?.UnregisterCallback<GeometryChangedEvent>(OnChatGeometryChanged);
+        }
+        catch (Exception e) { Plugin.LogWarning("[Votes] Unhooking chat failed: " + e.Message); }
+
+        try
+        {
+            var votes = GetVotes();
+            if (votes != null)
+            {
+                votes.style.left = StyleKeyword.Null;
+                votes.style.top = StyleKeyword.Null;
+                votes.style.translate = StyleKeyword.Null;
+            }
+        }
+        catch (Exception e) { Plugin.LogWarning("[Votes] Reverting position failed: " + e.Message); }
+
+        _votes = null;
+        _watchedChat = null;
+        _lastChatBottom = null;
+    }
+
     // Called on settings change and after the chat UI is (re)built.
     public static void Apply()
     {

@@ -125,6 +125,15 @@ internal static class SettingsSearch
         if (_placeholder != null) _placeholder.style.display = DisplayStyle.Flex;
     }
 
+    // Drops the cached search box and index (called when the menu is torn down), so a
+    // rebuilt menu never reads a field from the old, detached tree.
+    public static void Reset()
+    {
+        _index = null;
+        _field = null;
+        _placeholder = null;
+    }
+
     private static void OnQueryChanged(string query)
     {
         if (string.IsNullOrWhiteSpace(query))

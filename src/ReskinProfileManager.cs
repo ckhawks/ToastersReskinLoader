@@ -356,6 +356,12 @@ public static class ReskinProfileManager
         suspendedProfile = null;
     }
 
+    /// <summary>
+    /// Runtime disable: makes sure the real profile is not left parked behind the blank
+    /// one (nothing is saved). The profile itself stays loaded; OnEnable reloads it.
+    /// </summary>
+    public static void Teardown() => Resume();
+
     public static bool SaveProfile()
     {
         if (IsSuspended)

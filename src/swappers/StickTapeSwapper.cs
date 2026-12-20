@@ -71,6 +71,69 @@ public static class StickTapeSwapper
         }
     }
 
+    /// <summary>
+    /// Runtime disable. Puts every tape renderer TRL has touched back on the pattern the
+    /// game last gave it, then frees TRL's patterns, their wound meshes and the textured
+    /// tape materials. Run after Harmony is unpatched so the SetPattern prefix can't
+    /// re-apply an override. Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        Overrides.Clear();
+
+        foreach (var kv in VanillaPatterns)
+        {
+            try
+            {
+                if (kv.Key == null) continue;
+                var vanilla = kv.Value;
+                if (vanilla != null && OwnPatterns.Contains(vanilla)) vanilla = null;
+                kv.Key.SetPattern(vanilla);
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"Failed to restore tape on renderer: {e.Message}");
+            }
+        }
+
+        var owned = OwnPatterns.ToList();
+        VanillaPatterns.Clear();
+        AppliedPatterns.Clear();
+        TexturedPatterns.Clear();
+
+        // Wound meshes of our patterns live in the game's TapeMeshCache forever unless
+        // removed; nothing references them once the renderers above were re-wound.
+        try
+        {
+            if (MeshCacheField?.GetValue(null) is System.Collections.IDictionary meshes)
+            {
+                var ownedSet = new HashSet<TapePattern>(owned);
+                foreach (var key in meshes.Keys.Cast<object>().ToList())
+                {
+                    if (Traverse.Create(key).Field("Item3").GetValue() is not TapePattern p || !ownedSet.Contains(p))
+                        continue;
+                    if (meshes[key] is TapeMesh tapeMesh && tapeMesh.Mesh != null)
+                        UnityEngine.Object.Destroy(tapeMesh.Mesh);
+                    meshes.Remove(key);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"Failed to purge TRL tape meshes: {e.Message}");
+        }
+
+        foreach (var pattern in owned)
+            if (pattern != null) UnityEngine.Object.Destroy(pattern);
+        OwnPatterns.Clear();
+
+        foreach (var material in TexturedMaterials.Values)
+            if (material != null) UnityEngine.Object.Destroy(material);
+        TexturedMaterials.Clear();
+
+        loggedNoVanillaTape = false;
+    }
+
     [HarmonyPatch(typeof(TapeRenderer), nameof(TapeRenderer.SetPattern))]
     private static class TapeRendererSetPatternPatch
     {

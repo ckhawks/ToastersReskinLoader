@@ -43,6 +43,19 @@ public static class ServerPreviewCache
         Plugin.Log($"ServerPreviewCache initialized (cached {_entries.Count} server(s))");
     }
 
+    // Writes any unsaved entries (the file is user data and stays on disk)
+    // and empties the in-memory cache. Initialize reloads it from disk.
+    // Called from ServerPreviewCachePatches.Teardown.
+    public static void Teardown()
+    {
+        FlushIfDirty();
+        lock (_lock)
+        {
+            _entries = new Dictionary<string, CachedPreview>();
+            _dirty = false;
+        }
+    }
+
     private static string Key(string ip, ushort port) => ip + ":" + port;
     public static string Key(EndPoint ep) => Key(ep.ipAddress, ep.port);
 

@@ -46,6 +46,86 @@ public static class MinimapSwapper
     private static readonly FieldInfo UpdateRateField = typeof(UIMinimap)
         .GetField("updateRate", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    private static UIMinimap _updateRateOwner;
+    private static int _originalUpdateRate;
+
+    // Vanilla painter for the puck dot, put back on a runtime disable.
+    private static readonly MethodInfo VanillaDrawPuckDotMethod =
+        AccessTools.Method(typeof(UIMinimap), "DrawPuckDot");
+
+    /// <summary>
+    /// Runtime disable: clears every inline style TRL (this class and TeamColorSwapper)
+    /// put on the minimap rows, restores the vanilla puck painter and refresh rate, and
+    /// undoes any rotation. Run after Harmony is unpatched so the per-frame postfixes
+    /// can't re-apply. Each part is isolated; idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        var minimap = GetMinimap();
+
+        if (minimap != null)
+        {
+            try
+            {
+                ForEachPlayerRow(minimap, (body, root) =>
+                {
+                    VisualElement playerEl = root.Q("Player");
+                    if (playerEl != null) playerEl.style.scale = StyleKeyword.Null;
+                    var numberLabel = root.Q<Label>("NumberLabel");
+                    if (numberLabel != null) numberLabel.style.color = StyleKeyword.Null;
+                    VisualElement bodyEl = root.Q("Body");
+                    if (bodyEl != null) bodyEl.style.unityBackgroundImageTintColor = StyleKeyword.Null;
+                });
+            }
+            catch (Exception e) { Plugin.LogError($"MinimapSwapper teardown (players) failed: {e.Message}"); }
+
+            try
+            {
+                if (StickRowsField?.GetValue(minimap) is KeyedElementList<Stick, VisualElement> stickRows)
+                {
+                    foreach (var kvp in stickRows)
+                    {
+                        if (kvp.Value == null) continue;
+                        kvp.Value.style.backgroundColor = StyleKeyword.Null;
+                        if (kvp.Value.parent != null) kvp.Value.parent.style.scale = StyleKeyword.Null;
+                    }
+                }
+            }
+            catch (Exception e) { Plugin.LogError($"MinimapSwapper teardown (sticks) failed: {e.Message}"); }
+
+            try
+            {
+                if (PuckRowsField?.GetValue(minimap) is KeyedElementList<Puck> puckRows)
+                {
+                    var vanillaPainter = VanillaDrawPuckDotMethod != null
+                        ? (Action<MeshGenerationContext>)Delegate.CreateDelegate(typeof(Action<MeshGenerationContext>), VanillaDrawPuckDotMethod)
+                        : null;
+                    foreach (var kvp in puckRows)
+                    {
+                        if (kvp.Value == null) continue;
+                        VisualElement dot = kvp.Value.Q(className: "minimapPuck") ?? kvp.Value;
+                        dot.style.scale = StyleKeyword.Null;
+                        if (vanillaPainter != null) dot.generateVisualContent = vanillaPainter;
+                        dot.MarkDirtyRepaint();
+                    }
+                }
+            }
+            catch (Exception e) { Plugin.LogError($"MinimapSwapper teardown (pucks) failed: {e.Message}"); }
+
+            try
+            {
+                if (UpdateRateField != null && ReferenceEquals(_updateRateOwner, minimap))
+                    UpdateRateField.SetValue(minimap, _originalUpdateRate);
+            }
+            catch (Exception e) { Plugin.LogError($"MinimapSwapper teardown (refresh rate) failed: {e.Message}"); }
+        }
+
+        try { PatchMinimapRotation.Teardown(minimap); }
+        catch (Exception e) { Plugin.LogError($"MinimapSwapper teardown (rotation) failed: {e.Message}"); }
+
+        _updateRateOwner = null;
+    }
+
     // Peak scale the puck reaches at max height when elevation is reversed (grow-with-height).
     // Mirrors vanilla's 0.6 shrink floor with a comparable growth on the other side.
     private const float PuckElevationMaxScale = 1.75f;
@@ -60,8 +140,17 @@ public static class MinimapSwapper
             var minimap = GetMinimap();
             if (minimap == null) return;
 
+            if (UpdateRateField == null) return;
+
+            // Remember the view's own rate so a runtime disable can put it back.
+            if (!ReferenceEquals(_updateRateOwner, minimap))
+            {
+                _updateRateOwner = minimap;
+                _originalUpdateRate = (int)UpdateRateField.GetValue(minimap);
+            }
+
             int rate = Cfg.minimapRefreshRate;
-            UpdateRateField?.SetValue(minimap, rate);
+            UpdateRateField.SetValue(minimap, rate);
         }
         catch (Exception e)
         {

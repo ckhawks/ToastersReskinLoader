@@ -59,6 +59,31 @@ public sealed class StartupLoader : MonoBehaviour
         _instance.StartCoroutine(_instance.LoadRoutine());
     }
 
+    /// <summary>
+    /// Runtime disable: stops an in-flight warm-up (its apply pass never runs), removes
+    /// the loading overlay and destroys the host. Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        var instance = _instance;
+        _instance = null;
+        if (instance == null) return;
+
+        try
+        {
+            instance._onComplete = null;
+            instance.StopAllCoroutines();
+            instance._overlay?.RemoveFromHierarchy();
+            instance._overlay = null;
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"[StartupLoader] Teardown failed: {e.Message}");
+        }
+
+        try { UnityEngine.Object.Destroy(instance.gameObject); } catch { }
+    }
+
     private IEnumerator LoadRoutine()
     {
         List<ReskinRegistry.ReskinEntry> entries = null;

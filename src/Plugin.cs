@@ -191,11 +191,13 @@ public class Plugin : IPuckPlugin
                 bool applyInMainMenu = ChangingRoomHelper.IsInMainMenu();
                 core.StartupLoader.Begin(onComplete: () =>
                 {
+                    // Unconditional so re-enabling mid-match reskins it right away;
+                    // SetAll does nothing when nothing is spawned.
+                    SwapperManager.SetAll();
                     if (applyInMainMenu)
-                    {
-                        SwapperManager.SetAll();
                         ChangingRoomHelper.ApplyInitialCustomizations();
-                    }
+                    // Rebuilds the lineup right away on a re-enable; no-op outside the main menu.
+                    PartyLineup.RefreshFromConfig();
                 });
             }
             
@@ -214,26 +216,76 @@ public class Plugin : IPuckPlugin
         try
         {
             Plugin.Log($"Disabling...");
-            ToasterReskinLoader.ui.VanillaAppearanceMode.Exit();
-            BetterFriendsList.Disable();
-            ToasterReskinLoader.social.friendspanel.FriendsBoard.Disable();
-            ToasterReskinLoader.social.probe.ProbePing.Disable();
-            ToasterReskinLoader.social.RichPresenceIpFix.Disable();
-            ToasterReskinLoader.ui.VanillaUIRetheme.Disable();
-            ToasterReskinLoader.serverbrowser.AutoConnectMatchmaking.Disable();
-            ToasterReskinLoader.diagnostics.profiler.FrameProfiler.Disable();
-            ToasterReskinLoader.hud.AnnouncementHideGuard.Disable();
-            try { ToasterReskinLoader.emotes.EmoteRuntime.Teardown(); } catch { }
-            harmony.UnpatchSelf();
-            AppearanceAPI.Cleanup();
-            PartyLineup.Cleanup();
-            SwapperManager.Destroy();
-            try { ToasterReskinLoader.serverbrowser.SavedServerPasswords.Teardown(); } catch { }
-            try { ToasterReskinLoader.serverbrowser.ServerSlotQueue.Teardown(); } catch { }
-            try { ToasterReskinLoader.serverbrowser.MainMenuButtons.Teardown(); } catch { }
-            ToasterReskinLoader.core.TickDriver.Teardown();
+
+            // Before the unpatch. Vanilla appearance mode resumes the real profile through
+            // the swappers, and the input tools must exit synchronously (camera, audio
+            // listener, cursor) before TickDriver destroys the GameObject hosting them.
+            SafeTeardown("VanillaAppearanceMode", ToasterReskinLoader.ui.VanillaAppearanceMode.Teardown);
+            SafeTeardown("BetterFriendsList", BetterFriendsList.Disable);
+            SafeTeardown("FriendsBoard", ToasterReskinLoader.social.friendspanel.FriendsBoard.Disable);
+            SafeTeardown("ProbePing", ToasterReskinLoader.social.probe.ProbePing.Disable);
+            SafeTeardown("RichPresenceIpFix", ToasterReskinLoader.social.RichPresenceIpFix.Disable);
+            SafeTeardown("VanillaUIRetheme", ToasterReskinLoader.ui.VanillaUIRetheme.Disable);
+            SafeTeardown("AutoConnectMatchmaking", ToasterReskinLoader.serverbrowser.AutoConnectMatchmaking.Disable);
+            SafeTeardown("FrameProfiler", ToasterReskinLoader.diagnostics.profiler.FrameProfiler.Disable);
+            SafeTeardown("AnnouncementHideGuard", ToasterReskinLoader.hud.AnnouncementHideGuard.Disable);
+            SafeTeardown("FreeCamera", ToasterReskinLoader.input.FreeCamera.Teardown);
+            SafeTeardown("PositionSelectFreeLook", ToasterReskinLoader.input.PositionSelectFreeLook.Teardown);
+            SafeTeardown("DevConsole", ToasterReskinLoader.diagnostics.DevConsole.Teardown);
+            SafeTeardown("KeyRebinder", ToasterReskinLoader.input.KeyRebinder.Teardown);
+
+            // Everything below restores vanilla by re-running the game's own refresh
+            // paths (ApplyCustomizations, UpdateServerRow, sort/filter, chat repaint),
+            // so our postfixes must be gone first or they would re-apply TRL's changes.
+            SafeTeardown("Harmony", harmony.UnpatchSelf);
+
+            SafeTeardown("Emotes", ToasterReskinLoader.emotes.EmoteRuntime.Teardown);
+
+            // UI and HUD.
+            SafeTeardown("ModMenuEnhancer", ModMenuEnhancer.Teardown);
+            SafeTeardown("ReskinManagerMenuAccessButtons", ReskinManagerMenuAccessButtons.Teardown);
+            SafeTeardown("ReskinManagerMenu", ReskinManagerMenu.Teardown);
+            SafeTeardown("MissingModsPopupSuppression", ToasterReskinLoader.ui.MissingModsPopupSuppression.Teardown);
+            SafeTeardown("UnicodeFontFallback", ToasterReskinLoader.ui.UnicodeFontFallback.Teardown);
+            SafeTeardown("PlayerCustomizationSection", PlayerCustomizationSection.Teardown);
+            SafeTeardown("ChatSection", ChatSection.RevertChatStyles);
+            SafeTeardown("HideInactiveChat", ToasterReskinLoader.hud.HideInactiveChat.Teardown);
+            SafeTeardown("SelectableChat", ToasterReskinLoader.hud.SelectableChat.Teardown);
+            SafeTeardown("NumberedNames", ToasterReskinLoader.hud.NumberedNames.Teardown);
+            SafeTeardown("PlayerFlags", ToasterReskinLoader.hud.PlayerFlags.Teardown);
+            SafeTeardown("UiTextShadow", ToasterReskinLoader.hud.UiTextShadow.Teardown);
+            SafeTeardown("PatchPlayerUsernameColors", ToasterReskinLoader.hud.PatchPlayerUsernameColors.Teardown);
+            SafeTeardown("VotesPosition", ToasterReskinLoader.hud.VotesPosition.Teardown);
+            SafeTeardown("ScoreboardPolish", ToasterReskinLoader.hud.ScoreboardPolish.Teardown);
+            SafeTeardown("ScoreboardServerName", ToasterReskinLoader.hud.ScoreboardServerName.Teardown);
+
+            // Reskins. PartyLineup must go before SwapperManager, which frees the
+            // reskin textures as its last step.
+            SafeTeardown("AppearanceAPI", AppearanceAPI.Cleanup);
+            SafeTeardown("PartyLineup", PartyLineup.Cleanup);
+            SafeTeardown("SwapperManager", SwapperManager.Destroy);
+
+            // Server browser. The slot queue and Quick Join clear their status through
+            // the matchmaking overlay, and the final vanilla sort must see the vanilla
+            // preview map, so ServerBrowserSort goes last.
+            SafeTeardown("SavedServerPasswords", ToasterReskinLoader.serverbrowser.SavedServerPasswords.Teardown);
+            SafeTeardown("ServerSlotQueue", ToasterReskinLoader.serverbrowser.ServerSlotQueue.Teardown);
+            SafeTeardown("MainMenuButtons", ToasterReskinLoader.serverbrowser.MainMenuButtons.Teardown);
+            SafeTeardown("MatchmakingPanelOverlay", ToasterReskinLoader.serverbrowser.MatchmakingPanelOverlay.Teardown);
+            SafeTeardown("BrowserFilterPersistence", ToasterReskinLoader.serverbrowser.BrowserFilterPersistence.Teardown);
+            SafeTeardown("RefreshVisibleServers", ToasterReskinLoader.serverbrowser.RefreshVisibleServers.Teardown);
+            SafeTeardown("ServerPreviewCache", ToasterReskinLoader.serverbrowser.ServerPreviewCachePatches.Teardown);
+            SafeTeardown("OfficialServerBadges", ToasterReskinLoader.serverbrowser.OfficialServerBadges.Teardown);
+            SafeTeardown("ServerBrowserSort", ToasterReskinLoader.serverbrowser.ServerBrowserSort.Teardown);
+
+            SafeTeardown("DebugBuildLabel", ToasterReskinLoader.diagnostics.DebugBuildLabelPatch.Teardown);
+            SafeTeardown("WorkshopUpdateChecker", ToasterReskinLoader.diagnostics.WorkshopUpdateChecker.Teardown);
+            SafeTeardown("TickDriver", ToasterReskinLoader.core.TickDriver.Teardown);
+
+            // Last: the chat teardowns above look the chat view up through it.
+            SafeTeardown("ChatViewLocator", ToasterReskinLoader.hud.ChatViewLocator.Reset);
+
             Plugin.Log($"Disabled! Goodbye!");
-            UITools.ShowToast("trlDisabled", "Please restart your game to fully disable Toaster's Reskin Loader.", ToastTone.Warning, 5f);
             return true;
         }
         catch (Exception e)
@@ -253,6 +305,13 @@ public class Plugin : IPuckPlugin
     {
         try { init(); }
         catch (Exception e) { Plugin.LogError($"{name}.Initialize failed: {e}"); }
+    }
+
+    // Run one teardown step in isolation so a failure still lets the rest revert.
+    private static void SafeTeardown(string name, Action teardown)
+    {
+        try { teardown(); }
+        catch (Exception e) { Plugin.LogError($"{name} teardown failed: {e}"); }
     }
 
     public static void LogAllPatchedMethods()

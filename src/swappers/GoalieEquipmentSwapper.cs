@@ -13,6 +13,9 @@ namespace ToasterReskinLoader.swappers
             new Dictionary<(PlayerTeam, ulong, string), SwapperUtils.MaterialSnapshot>();
 
         public static void ClearEquipmentCache() => originalTextures.Clear();
+
+        // Material state is reverted by RuntimeRevert; this only drops the cache.
+        public static void Teardown() => originalTextures.Clear();
         
         // Gets the MeshRenderer for a leg pad, checking both component and children
         private static MeshRenderer GetLegPadRenderer(PlayerLegPad legPad)

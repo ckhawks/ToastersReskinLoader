@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using UnityEngine;
 
 namespace ToasterReskinLoader.swappers;
@@ -7,6 +8,50 @@ public static class SkyboxSwapper
 {
     private static Material _originalSkybox;
     private static Material _skyboxInstance;
+
+    // SkyboxOverride (holiday sky) remembers whatever sky was showing when it switched
+    // on, and puts it back when it switches off. If that was our instance, it has to be
+    // pointed at the scene's own sky before the instance is destroyed.
+    private static readonly FieldInfo _overrideSceneSkyboxField = typeof(SkyboxOverride)
+        .GetField("sceneSkybox", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// Runtime disable: shows the scene's own sky again and frees TRL's sky instance.
+    /// Run before ArenaSwapper.Teardown, which may switch a holiday sky back on.
+    /// Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        try
+        {
+            if (_skyboxInstance != null)
+            {
+                if (_originalSkybox != null)
+                {
+                    if (RenderSettings.skybox == _skyboxInstance)
+                        RenderSettings.skybox = _originalSkybox;
+
+                    if (_overrideSceneSkyboxField != null)
+                    {
+                        foreach (var holidaySky in UnityEngine.Object.FindObjectsByType<SkyboxOverride>(FindObjectsInactive.Include))
+                        {
+                            if (_overrideSceneSkyboxField.GetValue(holidaySky) as Material == _skyboxInstance)
+                                _overrideSceneSkyboxField.SetValue(holidaySky, _originalSkybox);
+                        }
+                    }
+                }
+
+                UnityEngine.Object.Destroy(_skyboxInstance);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"Error when restoring skybox: {e.Message}");
+        }
+
+        _skyboxInstance = null;
+        _originalSkybox = null;
+    }
 
     public static void UpdateSkybox()
     {

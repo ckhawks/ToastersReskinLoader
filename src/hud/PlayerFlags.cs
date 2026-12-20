@@ -46,8 +46,14 @@ internal static class PlayerFlags
     private static Dictionary<int, Texture2D> _textures;
     private static readonly Dictionary<string, int> _lastKnownFlag = new Dictionary<string, int>();
 
-    // Chat rows we padded, with the inline padding they had before.
-    private static readonly ConditionalWeakTableBox _paddedRows = new ConditionalWeakTableBox();
+    // Chat rows we padded, with the inline padding they had before. Not readonly so
+    // Teardown can drop it (a ConditionalWeakTable can't be enumerated or cleared).
+    private static ConditionalWeakTableBox _paddedRows = new ConditionalWeakTableBox();
+
+    // Bumped by Teardown. The GeometryChanged callbacks registered on chat and scoreboard
+    // labels outlive the Harmony patches; each captures the generation it was made in and
+    // goes inert once it has moved on, so a disabled plugin never re-adds a flag.
+    private static int _generation;
 
     private static bool Enabled => Settings.Current?.showPlayerFlags ?? false;
 
@@ -271,9 +277,10 @@ internal static class PlayerFlags
             label.userData ??= new FlagLayoutHook();
             if (label.userData is FlagLayoutHook)
             {
+                int generation = _generation;
                 label.RegisterCallback<GeometryChangedEvent>(_ =>
                 {
-                    if (!Enabled) return;
+                    if (generation != _generation || !Enabled) return;
                     ApplyToChatRow(chatMessage, uiChatMessage);
                 });
             }
@@ -341,7 +348,7 @@ internal static class PlayerFlags
     // name label reports a smaller default font size and the flag came out
     // small until the next open. Re-size once the label has real geometry.
     // Keyed by label (rows are reused), holding the player it shows now.
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Label, Player> _scoreboardHooks =
+    private static System.Runtime.CompilerServices.ConditionalWeakTable<Label, Player> _scoreboardHooks =
         new System.Runtime.CompilerServices.ConditionalWeakTable<Label, Player>();
 
     private static void HookScoreboardResize(Label label, VisualElement el, Player player)
@@ -351,10 +358,12 @@ internal static class PlayerFlags
         _scoreboardHooks.Add(label, player);
         if (hooked) return;
 
+        int generation = _generation;
         label.RegisterCallback<GeometryChangedEvent>(evt =>
         {
             try
             {
+                if (generation != _generation) return;
                 if (!Enabled || el.parent == null || el.style.display.value == DisplayStyle.None) return;
                 if (!_scoreboardHooks.TryGetValue(label, out var p) || p == null) return;
                 SizeFlag(el, GetFlagFor(p.SteamId), label.resolvedStyle.fontSize, out _, out _);
@@ -371,6 +380,52 @@ internal static class PlayerFlags
             try { ApplyToScoreboard(__instance); }
             catch (Exception e) { Plugin.LogWarning("[PlayerFlags] scoreboard failed: " + e.Message); }
         }
+    }
+
+    // -- Teardown ------------------------------------------------------
+
+    // Plugin-disable revert: removes every flag element from chat and the scoreboard,
+    // restores the left padding of the chat rows we indented, retires the layout callbacks
+    // and drops the caches. A later re-enable starts from empty tables and re-hooks.
+    public static void Teardown()
+    {
+        _generation++;
+
+        try
+        {
+            var chat = ChatViewLocator.Chat;
+            foreach (var message in ChatViewLocator.Rows(chat))
+            {
+                var row = message?.VisualElement;
+                if (row == null) continue;
+                RestoreRowPadding(row);
+                foreach (var label in row.Query<Label>().ToList())
+                {
+                    if (label.userData is FlagLayoutHook) label.userData = null;
+                }
+            }
+            RemoveFlagElements(chat != null ? chat.View : null);
+        }
+        catch (Exception e) { Plugin.LogWarning("[PlayerFlags] chat teardown failed: " + e.Message); }
+
+        try
+        {
+            var scoreboard = UnityEngine.Object.FindAnyObjectByType<UIScoreboard>(FindObjectsInactive.Include);
+            RemoveFlagElements(scoreboard != null ? scoreboard.View : null);
+        }
+        catch (Exception e) { Plugin.LogWarning("[PlayerFlags] scoreboard teardown failed: " + e.Message); }
+
+        _paddedRows = new ConditionalWeakTableBox();
+        _scoreboardHooks = new System.Runtime.CompilerServices.ConditionalWeakTable<Label, Player>();
+        _lastKnownFlag.Clear();
+        _textures = null;
+    }
+
+    private static void RemoveFlagElements(VisualElement root)
+    {
+        if (root == null) return;
+        foreach (var el in root.Query<VisualElement>(FlagElementName).ToList())
+            el.RemoveFromHierarchy();
     }
 
     // -- Settings hook -------------------------------------------------

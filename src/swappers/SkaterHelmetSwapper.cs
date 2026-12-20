@@ -13,6 +13,9 @@ namespace ToasterReskinLoader.swappers
             new Dictionary<(PlayerTeam, ulong), SwapperUtils.MaterialSnapshot>();
 
         public static void ClearHelmetCache() => originalTextures.Clear();
+
+        // Material state is reverted by RuntimeRevert; this only drops the cache.
+        public static void Teardown() => originalTextures.Clear();
         
         // Gets the Renderer for a skater helmet
         private static Renderer GetHelmetRenderer(PlayerHead playerHead)

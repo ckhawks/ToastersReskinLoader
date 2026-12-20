@@ -162,6 +162,42 @@ public static class ChatSection
             scrollView.style.paddingTop = enabled ? 10 : 0;
     }
 
+    // Clears every inline override the Apply helpers above put on the chat (height,
+    // background, quick-chat position), handing those properties back to the game's USS.
+    // The game never sets these inline itself, so Null is the vanilla value.
+    public static void RevertChatStyles()
+    {
+        try
+        {
+            var uiChat = ChatViewLocator.Chat;
+            if (uiChat == null) return;
+
+            var chat = _chatField?.GetValue(uiChat) as VisualElement;
+            var scrollView = _scrollViewField?.GetValue(uiChat) as ScrollView;
+            var quickChat = _quickChatField?.GetValue(uiChat) as VisualElement;
+
+            if (chat != null)
+            {
+                chat.style.minHeight = StyleKeyword.Null;
+                chat.style.backgroundColor = StyleKeyword.Null;
+            }
+            if (scrollView != null)
+            {
+                scrollView.style.minHeight = StyleKeyword.Null;
+                scrollView.style.paddingTop = StyleKeyword.Null;
+            }
+            if (quickChat != null)
+            {
+                quickChat.style.left = StyleKeyword.Null;
+                quickChat.style.top = StyleKeyword.Null;
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"[Chat] Reverting chat styles failed: {e}");
+        }
+    }
+
     public static void ApplyQuickChatPosition()
     {
         var uiChat = ChatViewLocator.Chat;

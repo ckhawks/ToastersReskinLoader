@@ -74,6 +74,51 @@ internal static class ServerPreviewCachePatches
     // skips these: their player count is a placeholder.
     internal static bool IsStale(EndPoint ep) => ep != null && _staleEndpoints.Contains(ep);
 
+    private static readonly MethodInfo MarkDirtyMethod =
+        AccessTools.Method(typeof(UIView), "MarkDirty");
+
+    // Reverts the cache's effect on the live browser for Plugin.OnDisable,
+    // then flushes and resets the cache. Run AFTER harmony.UnpatchSelf (so
+    // the re-styled rows use vanilla GetPlayersText / GetPingText and the
+    // repaint uses vanilla UpdateResultCount) and BEFORE
+    // ServerBrowserSort.Teardown, whose final filter / sort pass should see
+    // the vanilla preview map. Idempotent and safe if nothing was seeded.
+    internal static void Teardown()
+    {
+        try
+        {
+            var browser = ServerBrowserSort.CurrentBrowser();
+            if (browser != null && browser.IsInitialized)
+            {
+                // Rows still showing only cached data hold a synthetic
+                // preview we planted (players 0, cached ping). Vanilla would
+                // show those as the unreachable IP:port placeholder until the
+                // live ping lands, so drop the synthetic entry and re-style.
+                var previews = ServerBrowserSort.GetPreviewMap(browser);
+                if (previews != null)
+                {
+                    foreach (var ep in new List<EndPoint>(_staleEndpoints))
+                    {
+                        previews.Remove(ep);
+                        ServerBrowserSort.UpdateRow(browser, ep);
+                    }
+                }
+                // Repaint so the footer loses the "· N CACHED" suffix.
+                MarkDirtyMethod?.Invoke(browser, null);
+            }
+        }
+        catch (Exception e) { Plugin.LogError($"ServerPreviewCache teardown failed: {e.Message}"); }
+
+        RestoreRefreshButton();
+        _refreshButton = null;
+        _refreshButtonOriginalText = null;
+        _staleEndpoints.Clear();
+        _waveEndpoints.Clear();
+        _waveAnswered.Clear();
+        _lastFlush = DateTime.MinValue;
+        ServerPreviewCache.Teardown();
+    }
+
     [HarmonyPatch(typeof(UIServerBrowser), "OnServerBrowserEndPointsReceived")]
     private static class Patch_EndPointsReceived
     {

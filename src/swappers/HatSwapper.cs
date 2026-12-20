@@ -294,7 +294,7 @@ namespace ToasterReskinLoader.swappers
         {
             if (spawnedHats.TryGetValue((clientId, slot), out var hat))
             {
-                if (hat != null) UnityEngine.Object.Destroy(hat);
+                DestroyHat(hat);
                 spawnedHats.Remove((clientId, slot));
             }
         }
@@ -473,13 +473,44 @@ namespace ToasterReskinLoader.swappers
         public static void ClearHats()
         {
             foreach (var hat in spawnedHats.Values)
-                if (hat != null) UnityEngine.Object.Destroy(hat);
+                DestroyHat(hat);
             spawnedHats.Clear();
         }
 
+        // FixMaterials gives every hat renderer its own material instances; those are not
+        // freed with the GameObject, so destroy them alongside it. Only per-renderer
+        // instances are destroyed, never the bundle's own material assets.
+        private static void DestroyHat(GameObject hat)
+        {
+            if (hat == null) return;
+            try
+            {
+                foreach (var r in hat.GetComponentsInChildren<Renderer>(true))
+                    foreach (var m in r.sharedMaterials)
+                        if (m != null && m.name.EndsWith(" (Instance)", StringComparison.Ordinal))
+                            UnityEngine.Object.Destroy(m);
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogDebug($"[Hats] Freeing hat materials failed: {ex.Message}");
+            }
+            UnityEngine.Object.Destroy(hat);
+        }
+
+        /// <summary>
+        /// Full teardown for a runtime disable, called from SwapperManager.Destroy:
+        /// removes every spawned hat, puts big-head scaling back, and unloads the bundle.
+        /// Idempotent; Initialize() can run again afterwards.
+        /// </summary>
         public static void Cleanup()
         {
-            ClearHats();
+            try { ClearHats(); }
+            catch (Exception ex) { Plugin.LogError($"[Hats] Clearing hats failed: {ex.Message}"); }
+
+            try { ResetHeadScales(); }
+            catch (Exception ex) { Plugin.LogError($"[Hats] Restoring head scales failed: {ex.Message}"); }
+            originalHeadScales.Clear();
+
             loadedPrefabs.Clear();
             hatDefinitions.Clear();
             if (hatsBundle != null)
@@ -488,6 +519,7 @@ namespace ToasterReskinLoader.swappers
                 hatsBundle = null;
             }
             loadFailed = false;
+            cachedUrpLitShader = null;
         }
     }
 }

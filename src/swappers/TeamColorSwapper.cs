@@ -31,6 +31,9 @@ public static class TeamColorSwapper
     {
         var profile = ReskinProfileManager.currentProfile;
         if (profile == null || !IsEnabled(team)) return null;
+        // After a runtime disable, anything still holding a callback into us (row hover
+        // handlers, already-scheduled styling) must fall back to vanilla.
+        if (RuntimeRevert.IsTornDown) return null;
 
         return team switch
         {
@@ -134,6 +137,100 @@ public static class TeamColorSwapper
         }
     }
 
+    // ── Runtime disable ──────────────────────────────────────────────────
+
+    private static readonly FieldInfo _positionRowsField = typeof(UIPositionSelect)
+        .GetField("positionRows", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo _announcementHeaderLabelField = typeof(UIAnnouncements)
+        .GetField("headerLabel", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo _teamSelectBlueButtonField = typeof(UITeamSelect)
+        .GetField("blueButton", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo _teamSelectRedButtonField = typeof(UITeamSelect)
+        .GetField("redButton", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    // Text the team select UXML ships on the buttons' NameLabel.
+    private const string VanillaBlueTeamName = "TEAM BLUE";
+    private const string VanillaRedTeamName = "TEAM RED";
+
+    /// <summary>
+    /// Clears every inline team color / team name TRL put on the game's UI so the USS
+    /// team classes own it again. Run after Harmony is unpatched and after
+    /// <see cref="RuntimeRevert.MarkTornDown"/> (so queued callbacks stand down). Minimap
+    /// tints are cleared by MinimapSwapper.Teardown. Chat lines already printed keep the
+    /// color they were rendered with. Each step is isolated; idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        var uiManager = core.GameSingleton<UIManager>.Instance;
+
+        RunTeardownStep("scoreboard rows", () =>
+        {
+            foreach (var weak in _styledScoreboardRows)
+            {
+                if (!weak.TryGetTarget(out var row) || row == null) continue;
+                row.style.borderLeftColor = StyleKeyword.Null;
+                row.style.backgroundColor = StyleKeyword.Null;
+            }
+            _styledScoreboardRows.Clear();
+        });
+
+        if (uiManager == null) return;
+
+        RunTeardownStep("score HUD", () =>
+        {
+            var gameState = uiManager.GetComponent<UIGameState>();
+            if (gameState == null) return;
+            if (SetScorePatch.BlueScoreLabelField?.GetValue(gameState) is Label blue)
+                blue.style.color = StyleKeyword.Null;
+            if (SetScorePatch.RedScoreLabelField?.GetValue(gameState) is Label red)
+                red.style.color = StyleKeyword.Null;
+        });
+
+        RunTeardownStep("team select", () =>
+        {
+            var teamSelect = uiManager.GetComponent<UITeamSelect>();
+            if (teamSelect == null) return;
+            if (_teamSelectBlueButtonField?.GetValue(teamSelect) is Button blueBtn)
+            {
+                blueBtn.style.backgroundColor = StyleKeyword.Null;
+                var nameLabel = blueBtn.Q<Label>("NameLabel");
+                if (nameLabel != null) nameLabel.text = VanillaBlueTeamName;
+            }
+            if (_teamSelectRedButtonField?.GetValue(teamSelect) is Button redBtn)
+            {
+                redBtn.style.backgroundColor = StyleKeyword.Null;
+                var nameLabel = redBtn.Q<Label>("NameLabel");
+                if (nameLabel != null) nameLabel.text = VanillaRedTeamName;
+            }
+        });
+
+        RunTeardownStep("position select", () =>
+        {
+            var positionSelect = uiManager.GetComponent<UIPositionSelect>();
+            if (positionSelect == null) return;
+            if (_positionRowsField?.GetValue(positionSelect) is not KeyedElementList<PlayerPosition> rows) return;
+            foreach (var kvp in rows)
+            {
+                var posEl = kvp.Value?.Q("Position");
+                if (posEl != null) posEl.style.unityBackgroundImageTintColor = StyleKeyword.Null;
+            }
+        });
+
+        RunTeardownStep("goal announcement", () =>
+        {
+            var announcements = uiManager.GetComponent<UIAnnouncements>();
+            if (announcements == null) return;
+            if (_announcementHeaderLabelField?.GetValue(announcements) is Label header)
+                header.style.color = StyleKeyword.Null;
+        });
+    }
+
+    private static void RunTeardownStep(string name, Action step)
+    {
+        try { step(); }
+        catch (Exception e) { Plugin.LogError($"TeamColorSwapper teardown step '{name}' failed: {e.Message}"); }
+    }
+
     // ── Minimap ──────────────────────────────────────────────────────────
     // Structure: Player > Body > Local, NumberLabel
     // The team color is on the Body child, not on Player itself.
@@ -165,6 +262,7 @@ public static class TeamColorSwapper
             : new StyleColor(StyleKeyword.Null);
         bodyEl.schedule.Execute(() =>
         {
+            if (RuntimeRevert.IsTornDown) return;
             bodyEl.style.unityBackgroundImageTintColor = target;
         });
     }
@@ -214,7 +312,11 @@ public static class TeamColorSwapper
                 StyleColor target = c != null
                     ? new StyleColor(c.Value)
                     : new StyleColor(StyleKeyword.Null);
-                stickElement.schedule.Execute(() => stickElement.style.backgroundColor = target);
+                stickElement.schedule.Execute(() =>
+                {
+                    if (RuntimeRevert.IsTornDown) return;
+                    stickElement.style.backgroundColor = target;
+                });
             }
             catch (Exception e)
             {
@@ -248,12 +350,19 @@ public static class TeamColorSwapper
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VisualElement, ScoreboardRowState>
         _scoreboardRowStates = new();
 
+    // The weak table can't be enumerated, so styled rows are also listed weakly here
+    // for the runtime-disable teardown to clear.
+    private static readonly List<WeakReference<VisualElement>> _styledScoreboardRows = new();
+
     private static ScoreboardRowState GetScoreboardRowState(VisualElement row)
     {
         if (_scoreboardRowStates.TryGetValue(row, out var state)) return state;
 
         state = new ScoreboardRowState();
         _scoreboardRowStates.Add(row, state);
+        if (_styledScoreboardRows.Count >= 256)
+            _styledScoreboardRows.RemoveAll(w => !w.TryGetTarget(out _));
+        _styledScoreboardRows.Add(new WeakReference<VisualElement>(row));
         row.RegisterCallback<PointerEnterEvent>(_ =>
         {
             state.Hovered = true;
@@ -279,7 +388,8 @@ public static class TeamColorSwapper
             ? new StyleColor(custom.Value)
             : new StyleColor(StyleKeyword.Null);
 
-        bool fill = (core.Settings.Current?.scoreboardTeamColorRowBackground ?? false)
+        bool fill = !RuntimeRevert.IsTornDown
+            && (core.Settings.Current?.scoreboardTeamColorRowBackground ?? false)
             && PlayerUtils.IsPlayingTeam(state.Team);
         bool highlighted = row.ClassListContains("contextMenuTarget")
             || (state.Hovered && row.ClassListContains("interactive"));
@@ -299,7 +409,11 @@ public static class TeamColorSwapper
                 if (row == null) return;
 
                 GetScoreboardRowState(row).Team = entry.Team;
-                row.schedule.Execute(() => ApplyScoreboardRowStyle(row));
+                row.schedule.Execute(() =>
+                {
+                    if (RuntimeRevert.IsTornDown) return;
+                    ApplyScoreboardRowStyle(row);
+                });
             }
             catch (Exception e)
             {
@@ -368,6 +482,7 @@ public static class TeamColorSwapper
                 bool isClaimed = playerPosition.IsClaimed;
                 posEl.schedule.Execute(() =>
                 {
+                    if (RuntimeRevert.IsTornDown) return;
                     if (isClaimed)
                         posEl.style.unityBackgroundImageTintColor = new Color(color.r, color.g, color.b, 0.4f);
                     else
@@ -425,7 +540,11 @@ public static class TeamColorSwapper
                     if (IsEnabled(PlayerTeam.Blue))
                     {
                         var bc = profile.blueTeamColor;
-                        blueBtn.schedule.Execute(() => { blueBtn.style.backgroundColor = bc; });
+                        blueBtn.schedule.Execute(() =>
+                        {
+                            if (RuntimeRevert.IsTornDown) return;
+                            blueBtn.style.backgroundColor = bc;
+                        });
                     }
                     var blueNameLabel = blueBtn.Q<Label>("NameLabel");
                     if (blueNameLabel != null) blueNameLabel.text = blueName;
@@ -435,7 +554,11 @@ public static class TeamColorSwapper
                     if (IsEnabled(PlayerTeam.Red))
                     {
                         var rc = profile.redTeamColor;
-                        redBtn.schedule.Execute(() => { redBtn.style.backgroundColor = rc; });
+                        redBtn.schedule.Execute(() =>
+                        {
+                            if (RuntimeRevert.IsTornDown) return;
+                            redBtn.style.backgroundColor = rc;
+                        });
                     }
                     var redNameLabel = redBtn.Q<Label>("NameLabel");
                     if (redNameLabel != null) redNameLabel.text = redName;
@@ -503,9 +626,9 @@ public static class TeamColorSwapper
     [HarmonyPatch(typeof(UIGameState), "SetScore")]
     public static class SetScorePatch
     {
-        static readonly FieldInfo _blueScoreLabelField = typeof(UIGameState)
+        internal static readonly FieldInfo BlueScoreLabelField = typeof(UIGameState)
             .GetField("blueScoreLabel", BindingFlags.Instance | BindingFlags.NonPublic);
-        static readonly FieldInfo _redScoreLabelField = typeof(UIGameState)
+        internal static readonly FieldInfo RedScoreLabelField = typeof(UIGameState)
             .GetField("redScoreLabel", BindingFlags.Instance | BindingFlags.NonPublic);
 
         [HarmonyPostfix]
@@ -518,12 +641,12 @@ public static class TeamColorSwapper
 
                 if (team == PlayerTeam.Blue)
                 {
-                    var label = (Label)_blueScoreLabelField?.GetValue(__instance);
+                    var label = (Label)BlueScoreLabelField?.GetValue(__instance);
                     if (label != null) label.style.color = profile.blueTeamColor;
                 }
                 else if (team == PlayerTeam.Red)
                 {
-                    var label = (Label)_redScoreLabelField?.GetValue(__instance);
+                    var label = (Label)RedScoreLabelField?.GetValue(__instance);
                     if (label != null) label.style.color = profile.redTeamColor;
                 }
             }

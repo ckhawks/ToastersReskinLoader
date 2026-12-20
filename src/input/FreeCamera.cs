@@ -48,10 +48,34 @@ internal sealed class FreeCamera : MonoBehaviour
     private readonly List<Camera> _parkedCams = new List<Camera>();
     private readonly List<AudioListener> _parkedAudio = new List<AudioListener>();
 
+    private static FreeCamera _instance;
+
     public static void AttachTo(GameObject go)
     {
         if (go.GetComponent<FreeCamera>() == null)
             go.AddComponent<FreeCamera>();
+    }
+
+    // Leaves fly mode synchronously (restoring the parked game camera and
+    // audio listener and releasing the cursor we locked) and removes the
+    // component, for Plugin.OnDisable. Run it BEFORE TickDriver.Teardown:
+    // destroying the host also exits via OnDestroy, but only at the end of
+    // the frame. Order relative to harmony.UnpatchSelf does not matter.
+    // Idempotent and safe if never attached.
+    public static void Teardown()
+    {
+        var inst = _instance;
+        _instance = null;
+        if (inst == null) return;
+        try { if (inst._active) inst.Exit(); }
+        catch (System.Exception e) { Plugin.LogWarning($"[QoL] free camera teardown exit failed: {e.Message}"); }
+        try { Destroy(inst); }
+        catch { }
+    }
+
+    private void Awake()
+    {
+        _instance = this;
     }
 
     private void Update()
@@ -257,5 +281,9 @@ internal sealed class FreeCamera : MonoBehaviour
         GUI.Label(rect, $"FREE CAMERA  —  {toggleKey} to exit  ·  WASD move · Space/Ctrl up·down · Shift boost · mouse look · scroll zoom", style);
     }
 
-    private void OnDestroy() { if (_active) Exit(); }
+    private void OnDestroy()
+    {
+        if (_active) Exit();
+        if (_instance == this) _instance = null;
+    }
 }

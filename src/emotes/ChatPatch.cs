@@ -129,10 +129,62 @@ public static class EmoteChat
         EmoteFeed.SetsChanged += OnSetsChanged;
     }
 
+    // Puts every tracked chat line back to the text vanilla parsed (its
+    // :name: codes instead of our <sprite> tags), so lines already in chat
+    // don't point at the sprite asset EmoteRuntime.Teardown is about to
+    // destroy. Must run before the atlas is destroyed. Idempotent.
     public static void Teardown()
     {
         EmoteFeed.SetsChanged -= OnSetsChanged;
+        bool changed = false;
+        foreach (Record record in records)
+        {
+            try
+            {
+                changed |= RestoreRaw(record);
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"[Emotes] Restoring a chat line failed: {e.Message}");
+            }
+        }
         records.Clear();
+        currentSender = currentRaw = currentFormatted = null;
+        if (changed)
+        {
+            try
+            {
+                ChatViewLocator.MarkDirty(ChatViewLocator.Chat);
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"[Emotes] Chat repaint after restore failed: {e.Message}");
+            }
+        }
+    }
+
+    // The reverse of Rerender: swaps our formatted tail of the row's Content
+    // and of the label back to the raw parsed text.
+    static bool RestoreRaw(Record record)
+    {
+        if (record.Formatted == null || record.Raw == null || record.Formatted == record.Raw)
+        {
+            return false;
+        }
+        bool changed = false;
+        string content = record.Row?.Content;
+        if (content != null && content.EndsWith(record.Formatted, StringComparison.Ordinal))
+        {
+            record.Row.Content = content.Substring(0, content.Length - record.Formatted.Length) + record.Raw;
+            changed = true;
+        }
+        string text = record.Label?.text;
+        if (text != null && text.EndsWith(record.Formatted, StringComparison.Ordinal))
+        {
+            record.Label.text = text.Substring(0, text.Length - record.Formatted.Length) + record.Raw;
+            changed = true;
+        }
+        return changed;
     }
 
     static string Format(string sender, string raw)

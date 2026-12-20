@@ -102,6 +102,35 @@ internal static class ScoreboardPolish
         catch (Exception e) { Plugin.LogWarning("[QoL] ScoreboardPolish Tick failed: " + e.Message); }
     }
 
+    // Plugin-disable revert: drops the clock color override and asks UIGameState to
+    // repaint, which rewrites the clock text through vanilla SetTick (plain MM:SS) now that
+    // the postfix is gone. Then forgets the cached labels and tick.
+    public static void Teardown()
+    {
+        try
+        {
+            if (_timeLabel != null) _timeLabel.style.color = StyleKeyword.Null;
+        }
+        catch (Exception e) { Plugin.LogWarning("[QoL] ScoreboardPolish color revert failed: " + e.Message); }
+
+        try
+        {
+            var ui = GameSingleton<UIManager>.Instance;
+            var gameState = ui != null ? ui.GetComponent<UIGameState>() : null;
+            if (gameState != null) AccessTools.Method(typeof(UIView), "MarkDirty")?.Invoke(gameState, null);
+        }
+        catch (Exception e) { Plugin.LogWarning("[QoL] ScoreboardPolish repaint failed: " + e.Message); }
+
+        _colorOverrideActive = false;
+        _timeLabel = null;
+        _blueScoreLabel = null;
+        _redScoreLabel = null;
+        _phaseLabel = null;
+        _haveTick = false;
+        _lastTick = 0;
+        _lastTickRealTime = 0f;
+    }
+
     // ─────────────────────────── label cache ──────────────────────────────
 
     private static void EnsureLabels(UIGameState gs)

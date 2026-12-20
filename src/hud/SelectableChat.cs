@@ -55,22 +55,49 @@ internal static class SelectableChat
 
                     // Left-click copies the whole message line. Right-click
                     // is left alone so the game's own context behavior runs.
-                    var copyTarget = lbl;
-                    lbl.RegisterCallback<PointerDownEvent>(evt =>
-                    {
-                        try
-                        {
-                            if (evt.button != 0) return;
-                            GUIUtility.systemCopyBuffer = StripRichText(
-                                ToasterReskinLoader.emotes.EmoteChat.ForCopy(copyTarget, copyTarget.text ?? ""));
-                            evt.StopPropagation();
-                        }
-                        catch { }
-                    });
+                    // A static callback so Teardown can unregister it.
+                    lbl.RegisterCallback(CopyOnPointerDown);
                 }
             }
             catch (Exception e) { Debug.LogWarning("[QoL] selection-enable failed: " + e.Message); }
         }
+    }
+
+    private static readonly EventCallback<PointerDownEvent> CopyOnPointerDown = OnLabelPointerDown;
+
+    private static void OnLabelPointerDown(PointerDownEvent evt)
+    {
+        try
+        {
+            if (evt.button != 0) return;
+            if (evt.currentTarget is not Label copyTarget) return;
+            GUIUtility.systemCopyBuffer = StripRichText(
+                ToasterReskinLoader.emotes.EmoteChat.ForCopy(copyTarget, copyTarget.text ?? ""));
+            evt.StopPropagation();
+        }
+        catch { }
+    }
+
+    // Plugin-disable revert for the chat rows that exist now: drop the copy handler and
+    // turn text selection back off. The game makes the labels focusable and pickable
+    // itself (UIChat.CreateChatMessageRow), so those stay.
+    public static void Teardown()
+    {
+        try
+        {
+            foreach (var message in ChatViewLocator.Rows(ChatViewLocator.Chat))
+            {
+                var row = message?.VisualElement;
+                if (row == null) continue;
+                foreach (var lbl in row.Query<Label>().ToList())
+                {
+                    lbl.UnregisterCallback(CopyOnPointerDown);
+                    try { lbl.selection.isSelectable = false; }
+                    catch { }
+                }
+            }
+        }
+        catch (Exception e) { Debug.LogWarning("[QoL] selectable-chat teardown failed: " + e.Message); }
     }
 
     private static string StripRichText(string s)

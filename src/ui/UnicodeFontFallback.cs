@@ -47,6 +47,16 @@ public static class UnicodeFontFallback
         if (applied) return;
         applied = true;
 
+        // The fallback assets outlive Disable (see there), so a later Apply (settings toggle
+        // or plugin re-enable) re-registers the same assets instead of building new ones.
+        if (tmpFallbacks.Count > 0 || uitkFallbacks.Count > 0)
+        {
+            ApplyTMP();
+            ApplyUITK();
+            RefreshExistingText();
+            return;
+        }
+
         Plugin.Log("[UnicodeFontFallback] Building Unicode fallback chain...");
 
         foreach (var family in CandidateFonts)
@@ -164,11 +174,15 @@ public static class UnicodeFontFallback
             if (fa.fallbackFontAssetTable != null)
                 foreach (var fb in uitkFallbacks) fa.fallbackFontAssetTable.Remove(fb);
 
-        tmpFallbacks.Clear();
-        uitkFallbacks.Clear();
+        // The assets themselves are kept, not destroyed: text that already rendered glyphs
+        // from them may still reference their atlases, and keeping them lets the next Apply
+        // reuse them rather than leak a new set per toggle.
         RefreshExistingText();
         Plugin.Log("[UnicodeFontFallback] Disabled. (Already-rendered Unicode glyphs may persist in atlases until restart.)");
     }
+
+    // Plugin-disable entry point: unregisters every fallback (same as Disable).
+    public static void Teardown() => Disable();
 
     private static void RefreshExistingText()
     {

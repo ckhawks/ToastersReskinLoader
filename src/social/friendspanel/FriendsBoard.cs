@@ -85,6 +85,8 @@ public static class FriendsBoard
         Plugin.Log("FriendsBoard enabled.");
     }
 
+    // Also the Plugin.OnDisable teardown entry point. Order relative to
+    // harmony.UnpatchSelf does not matter (no patches). Idempotent.
     public static void Disable()
     {
         if (!EnabledFlag) return;
@@ -92,16 +94,28 @@ public static class FriendsBoard
 
         if (_driver != null)
         {
-            UnityEngine.Object.Destroy(_driver.gameObject);
+            try { UnityEngine.Object.Destroy(_driver.gameObject); }
+            catch { }
             _driver = null;
         }
 
         if (_panel != null)
         {
-            _panel.RemoveFromHierarchy();
-            _panel = null;
-            _cards = null;
-            _emptyLabel = null;
+            try { _panel.RemoveFromHierarchy(); }
+            catch { }
+        }
+        _panel = null;
+        _cards = null;
+        _emptyLabel = null;
+        _statusLabel = null;
+        _mainMenu = null;
+        _lastRefreshTime = 0f;
+        _lastStatusText = "";
+        _pingInProgress = false;
+        lock (_previews)
+        {
+            _previews.Clear();
+            _previewAge.Clear();
         }
 
         Plugin.Log("FriendsBoard disabled.");
@@ -418,6 +432,9 @@ public static class FriendsBoard
         ServerNameFetcher.FetchServerNames(missing, results =>
         {
             _pingInProgress = false;
+            // Disabled while the pings were out; Disable already cleared this.
+            if (!EnabledFlag)
+                return;
             if (results != null && results.Count > 0)
             {
                 float stamp = Time.unscaledTime;

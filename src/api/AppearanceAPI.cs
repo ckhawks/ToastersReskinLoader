@@ -68,20 +68,58 @@ public static class AppearanceAPI
 
     public static void Cleanup()
     {
-        if (heartbeatCoroutine != null && coroutineRunner != null)
-            coroutineRunner.StopCoroutine(heartbeatCoroutine);
-        if (timeTrackingCoroutine != null && coroutineRunner != null)
-            coroutineRunner.StopCoroutine(timeTrackingCoroutine);
-        UsageAnalyticsAPI.Cleanup(); // stop its pending debounce while our runner is still set
+        // Retire every coroutine still in flight (fetches, redeems): each checks the epoch
+        // after its request returns and bails instead of applying appearances or firing
+        // callbacks into a disabled plugin. The runner is the game's UIManager, so its
+        // coroutines can't simply all be stopped.
+        epoch++;
+
+        if (coroutineRunner != null)
+        {
+            try
+            {
+                if (heartbeatCoroutine != null)
+                    coroutineRunner.StopCoroutine(heartbeatCoroutine);
+                if (timeTrackingCoroutine != null)
+                    coroutineRunner.StopCoroutine(timeTrackingCoroutine);
+                // A change made inside the debounce window is not uploaded; it is still in
+                // the local profile and goes up with the next change after re-enable.
+                if (pendingPost != null)
+                    coroutineRunner.StopCoroutine(pendingPost);
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"[AppearanceAPI] Stopping coroutines failed: {e.Message}");
+            }
+        }
+        try { UsageAnalyticsAPI.Cleanup(); } // stop its pending debounce while our runner is still set
+        catch (Exception e) { Plugin.LogError($"[AppearanceAPI] UsageAnalyticsAPI cleanup failed: {e.Message}"); }
         heartbeatCoroutine = null;
         timeTrackingCoroutine = null;
+        pendingPost = null;
+        pendingPayload = null;
         ticketCallback?.Dispose();
         ticketCallback = null;
         coroutineRunner = null;
-        cachedTicket = null;
-        ticketRequested = false;
+        // The cached ticket is kept: requesting a new one fires the global Steamworks
+        // callback that makes the game re-authenticate and reset its UI (see above), so a
+        // re-enable reuses it. Only an outstanding request with no answer is forgotten.
+        ticketRequested = cachedTicket != null;
         BackendReachable = null;
+
+        // Per-session caches; the next Initialize fetches them again.
+        appearanceCache.Clear();
+        requestedIds.Clear();
+        initialFetchDone = false;
+        inGameSeconds = 0f;
+        inWarmupSeconds = 0f;
+        inMenuSeconds = 0f;
+        inputCount = 0;
     }
+
+    // Bumped by Cleanup. Coroutines capture it at start and drop their result when it has
+    // moved on, so a request that lands after the plugin was disabled changes nothing.
+    private static int epoch;
 
     /// <summary>
     /// Queue a debounced POST of the player's appearance.
@@ -110,7 +148,9 @@ public static class AppearanceAPI
 
     private static IEnumerator DebouncedPost()
     {
+        int startEpoch = epoch;
         yield return new WaitForSeconds(DEBOUNCE_DELAY);
+        if (startEpoch != epoch) yield break;
 
         var payload = pendingPayload;
         pendingPost = null;
@@ -171,11 +211,14 @@ public static class AppearanceAPI
 
     private static IEnumerator GetAppearancesCoroutine(List<string> steamIds, Action<Dictionary<string, AppearanceData>> onComplete)
     {
+        int startEpoch = epoch;
         string ids = string.Join(",", steamIds);
         string url = $"{BASE_URL}/api/appearance?steamIds={ids}";
 
         using var request = UnityWebRequest.Get(url);
         yield return request.SendWebRequest();
+
+        if (startEpoch != epoch) yield break;
 
         var result = new Dictionary<string, AppearanceData>();
 
@@ -767,7 +810,9 @@ public static class AppearanceAPI
         request.downloadHandler = new DownloadHandlerBuffer();
         request.SetRequestHeader("Content-Type", "application/json");
 
+        int startEpoch = epoch;
         yield return request.SendWebRequest();
+        if (startEpoch != epoch) yield break;
 
         if (request.result != UnityWebRequest.Result.Success)
         {
@@ -883,9 +928,11 @@ public static class AppearanceAPI
 
     private static IEnumerator FetchUnlocksCoroutine(string steamId)
     {
+        int startEpoch = epoch;
         string url = $"{BASE_URL}/api/appearance/unlocks?steamId={steamId}";
         using var request = UnityWebRequest.Get(url);
         yield return request.SendWebRequest();
+        if (startEpoch != epoch) yield break;
 
         if (request.result != UnityWebRequest.Result.Success)
         {
@@ -941,6 +988,7 @@ public static class AppearanceAPI
 
     private static IEnumerator RedeemCodeCoroutine(string code, Action<bool, string> onResult)
     {
+        int startEpoch = epoch;
         // Wait for ticket
         float elapsed = 0f;
         while (cachedTicket == null && elapsed < 10f)
@@ -963,6 +1011,7 @@ public static class AppearanceAPI
         request.SetRequestHeader("Content-Type", "application/json");
 
         yield return request.SendWebRequest();
+        if (startEpoch != epoch) yield break;
 
         string body = request.downloadHandler?.text ?? "";
 

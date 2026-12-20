@@ -66,6 +66,19 @@ internal static class MatchmakingPanelOverlay
         Repaint();
     }
 
+    // Drops any mod status and every CancelRequested listener, then repaints
+    // so the status card and footer show vanilla's own state. For
+    // Plugin.OnDisable; call it AFTER ServerSlotQueue.Teardown and
+    // MainMenuButtons.Teardown (their teardowns may still clear the status
+    // through us) and AFTER harmony.UnpatchSelf, so the repaint reads the
+    // unpatched GetCurrent. Idempotent.
+    internal static void Teardown()
+    {
+        CancelRequested = null;
+        _modStatus = null;
+        Repaint();
+    }
+
     // Ask the views that paint the matchmaking status to repaint. Both only
     // re-render when dirty, and nothing else marks them dirty when a mod
     // overlay's state changes.

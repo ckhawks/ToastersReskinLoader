@@ -117,15 +117,22 @@ internal static class ServerSlotQueue
     {
         // Only take the status-clearing path if a queue was actually up, so a
         // teardown never touches what vanilla is showing.
-        CancelInternal(silent: !IsActive);
-        try
-        {
-            EventManager.Unsubscribe<ConnectionRejected>(OnConnectionRejected);
-            MatchmakingPanelOverlay.CancelRequested -= OnUserCancelClicked;
-            EventManager.Unsubscribe<ClientConnected>(OnClientConnected);
-            EventManager.Unsubscribe<MatchmakingStateChanged>(OnMatchmakingStateChanged);
-        }
+        // The poll loop checks its token before every ping and render, and
+        // RenderTick / TryJoin bail once IsActive / the target are cleared, so
+        // a tick already queued on the main thread can't revive the status.
+        try { CancelInternal(silent: !IsActive); }
         catch { }
+        try { EventManager.Unsubscribe<ConnectionRejected>(OnConnectionRejected); }
+        catch { }
+        try { MatchmakingPanelOverlay.CancelRequested -= OnUserCancelClicked; }
+        catch { }
+        try { EventManager.Unsubscribe<ClientConnected>(OnClientConnected); }
+        catch { }
+        try { EventManager.Unsubscribe<MatchmakingStateChanged>(OnMatchmakingStateChanged); }
+        catch { }
+        _pingingNow = false;
+        _consecutiveFailures = 0;
+        _pingCount = 0;
     }
 
     // ────────────────────── matchmaking exclusion ─────────────────────────

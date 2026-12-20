@@ -24,6 +24,7 @@ public static class SwapperUtils
     /// between transparent materials (e.g. tape after the stick it wraps).</param>
     public static void MakeUrpLitTransparent(Material material, bool zWrite = true, int queueOffset = 0)
     {
+        RuntimeRevert.TrackMaterial(material);
         material.shaderKeywords = System.Array.Empty<string>();
         material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
@@ -57,6 +58,9 @@ public static class SwapperUtils
 
         public static MaterialSnapshot Capture(Material material)
         {
+            // Captured right before the first swap, so this is also the point to record
+            // the full vanilla state for a runtime disable.
+            RuntimeRevert.TrackMaterial(material);
             return new MaterialSnapshot
             {
                 MainTexture = material.mainTexture,
@@ -75,6 +79,7 @@ public static class SwapperUtils
     /// </summary>
     public static void ApplyTextureToMaterial(Material material, Texture2D texture)
     {
+        RuntimeRevert.TrackMaterial(material);
         material.mainTexture = texture;
         foreach (var slot in TextureSlots)
         {
@@ -95,6 +100,7 @@ public static class SwapperUtils
     /// </summary>
     public static void RestoreOriginalTexture(Material material, MaterialSnapshot snapshot, Color tintColor)
     {
+        RuntimeRevert.TrackMaterial(material);
         material.mainTexture = snapshot.MainTexture;
         if (material.HasProperty("_MainTex"))
             material.SetTexture("_MainTex", snapshot.MainTex);

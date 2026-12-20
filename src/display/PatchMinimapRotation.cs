@@ -64,6 +64,58 @@ public static class PatchMinimapRotation
         _savedOverflow.Clear();
     }
 
+    /// <summary>
+    /// Runtime disable: clears the rotate/translate/origin TRL put on the minimap and its
+    /// layers, restores the clipping it turned off and un-rotates the number labels.
+    /// Run after Harmony is unpatched (the Update postfix would redo it every tick).
+    /// Called from MinimapSwapper.Teardown; idempotent.
+    /// </summary>
+    public static void Teardown(UIMinimap current)
+    {
+        var instances = new HashSet<UIMinimap>(PatchUIMinimapUpdate._rotated);
+        if (current != null) instances.Add(current);
+
+        foreach (var inst in instances)
+        {
+            if (inst == null) continue;
+            try
+            {
+                if (_minimapField?.GetValue(inst) is VisualElement minimap)
+                    minimap.style.rotate = StyleKeyword.Null;
+                ClearLayerTransform(_contentField?.GetValue(inst) as VisualElement);
+                ClearLayerTransform(_backgroundField?.GetValue(inst) as VisualElement);
+                ClearLayerTransform(_foregroundField?.GetValue(inst) as VisualElement);
+                ClearLayerTransform(_markersField?.GetValue(inst) as VisualElement);
+                MinimapSwapper.ForEachPlayerRow(inst, (body, rootEl) =>
+                {
+                    var label = rootEl.Q<Label>("NumberLabel");
+                    if (label != null) label.style.rotate = StyleKeyword.Null;
+                });
+            }
+            catch (System.Exception e)
+            {
+                Plugin.LogError($"PatchMinimapRotation teardown failed: {e.Message}");
+            }
+        }
+
+        foreach (var kvp in _savedOverflow)
+        {
+            try { if (kvp.Key != null) kvp.Key.style.overflow = kvp.Value; }
+            catch { }
+        }
+
+        _savedOverflow.Clear();
+        PatchUIMinimapUpdate._rotated.Clear();
+    }
+
+    private static void ClearLayerTransform(VisualElement el)
+    {
+        if (el == null) return;
+        el.style.rotate = StyleKeyword.Null;
+        el.style.translate = StyleKeyword.Null;
+        el.style.transformOrigin = StyleKeyword.Null;
+    }
+
     [HarmonyPatch(typeof(UIMinimap), "Update")]
     private class PatchUIMinimapUpdate
     {

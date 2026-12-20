@@ -51,6 +51,9 @@ public static class GlossSwapper
     private static readonly HashSet<EntityId> _trackedRendererIds = new HashSet<EntityId>();
     private static readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
 
+    // Renderers given a gloss MaterialPropertyBlock, so a runtime disable can clear it.
+    private static readonly HashSet<Renderer> _blockRenderers = new HashSet<Renderer>();
+
     /// <summary>
     /// Scans every active mesh / skinned-mesh renderer in the scene and applies the
     /// configured gloss settings to materials in enabled categories. Already-processed
@@ -100,6 +103,8 @@ public static class GlossSwapper
     {
         yield return new WaitForSeconds(ScanDebounceSeconds);
         _scanScheduled = false;
+        // A scan queued just before a runtime disable must not re-gloss the scene.
+        if (RuntimeRevert.IsTornDown) yield break;
         Scan();
     }
 
@@ -158,6 +163,9 @@ public static class GlossSwapper
             EntityId mid = mat.GetEntityId();
             if (!_tracked.TryGetValue(mid, out Tracked t))
             {
+                // These are usually shared material assets, so a change outlives the
+                // scene; record the full vanilla state for a runtime disable.
+                RuntimeRevert.TrackMaterial(mat);
                 t = new Tracked
                 {
                     material = mat,
@@ -186,7 +194,11 @@ public static class GlossSwapper
             anyHandled = true;
         }
 
-        if (enabled && anyHandled) WritePropertyBlock(r);
+        if (enabled && anyHandled)
+        {
+            WritePropertyBlock(r);
+            _blockRenderers.Add(r);
+        }
 
         // Reflection-probe usage for the per-category kill. Scoped to reflectable
         // categories (stick/player/puck) so we don't track every rink renderer, and so
@@ -373,6 +385,59 @@ public static class GlossSwapper
         _probes.Clear();
         _probeUsage.Clear();
         _defaultReflCaptured = false;
+        _blockRenderers.RemoveWhere(r => r == null);
+    }
+
+    /// <summary>
+    /// Runtime disable: restores every material, probe intensity, per-renderer probe
+    /// usage and the scene default reflection TRL changed, clears the gloss property
+    /// blocks and frees the black cubemap. Stops any pending debounced scan. Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        _scanScheduled = false;
+
+        try { RestoreAll(); }
+        catch (System.Exception e) { ToasterReskinLoader.Plugin.LogError($"[Gloss] Material restore failed: {e.Message}"); }
+
+        // Gloss only writes the renderer-wide block (never the indexed ones the game's
+        // jersey texturer uses), and the game puts nothing else there on these
+        // player/stick/puck renderers, so clearing it returns them to vanilla.
+        foreach (var r in _blockRenderers)
+        {
+            try { if (r != null) r.SetPropertyBlock(null); }
+            catch (System.Exception e) { ToasterReskinLoader.Plugin.LogError($"[Gloss] Property block clear failed: {e.Message}"); }
+        }
+        _blockRenderers.Clear();
+
+        foreach (var st in _probes.Values)
+        {
+            try { if (st.probe != null) st.probe.intensity = st.origIntensity; }
+            catch (System.Exception e) { ToasterReskinLoader.Plugin.LogError($"[Gloss] Probe restore failed: {e.Message}"); }
+        }
+        _probes.Clear();
+
+        try { RestoreAllProbeUsage(); }
+        catch (System.Exception e) { ToasterReskinLoader.Plugin.LogError($"[Gloss] Probe usage restore failed: {e.Message}"); }
+
+        try
+        {
+            if (_defaultReflCaptured)
+            {
+                RenderSettings.defaultReflectionMode = _origReflMode;
+                RenderSettings.customReflectionTexture = _origCustomRefl;
+                _defaultReflCaptured = false;
+                DynamicGI.UpdateEnvironment();
+            }
+        }
+        catch (System.Exception e) { ToasterReskinLoader.Plugin.LogError($"[Gloss] Default reflection restore failed: {e.Message}"); }
+
+        if (_blackCube != null)
+        {
+            Object.Destroy(_blackCube);
+            _blackCube = null;
+        }
+        _origCustomRefl = null;
     }
 
     private static void WritePropertyBlock(Renderer r)

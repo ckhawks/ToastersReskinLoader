@@ -38,6 +38,10 @@ public static class ReskinRegistry
     {
         Plugin.Log($"Loading reskin packs...");
 
+        // Statics outlive a runtime disable (the assembly stays loaded), so a re-enable
+        // would otherwise add every pack a second time.
+        reskinPacks.Clear();
+
         // Workshop packs
         Plugin.Log($"Looking for packs in workshop: {PathManager.WorkshopRoot} (plus Steam-reported item folders)");
         if (!Directory.Exists(PathManager.WorkshopRoot))

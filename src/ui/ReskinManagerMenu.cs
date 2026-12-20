@@ -220,6 +220,39 @@ public static class ReskinManagerMenu
         }
     }
 
+    // Reverts EnsureView/Show: closes the menu, unregisters its UIView (which detaches the
+    // host from the UI root), destroys the view GameObject and drops every cached element, so
+    // a later EnsureView (plugin re-enable) builds a fresh view. Safe if never initialized.
+    public static void Teardown()
+    {
+        if (IsOpen)
+        {
+            try { Hide(); }
+            catch (Exception e) { Plugin.LogError($"ReskinManagerMenu hide on teardown failed: {e}"); }
+        }
+        IsOpen = false;
+
+        if (view != null)
+        {
+            try { UIManager.UnregisterView(view); }
+            catch (Exception e) { Plugin.LogError($"ReskinManagerMenu view unregister failed: {e}"); }
+            try { Object.Destroy(view.gameObject); }
+            catch (Exception e) { Plugin.LogError($"ReskinManagerMenu view destroy failed: {e}"); }
+            view = null;
+        }
+
+        try { rootContainer?.RemoveFromHierarchy(); }
+        catch (Exception e) { Plugin.LogError($"ReskinManagerMenu root removal failed: {e}"); }
+
+        rootContainer = null;
+        mainContainer = null;
+        sidebarScrollView = null;
+        contentScrollViewContent = null;
+        uiMainMenu = null;
+        sectionButtons.Clear();
+        SettingsSearch.Reset();
+    }
+
     // Builds the menu into rootContainer (created by AttachTo).
     public static void Create()
     {

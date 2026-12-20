@@ -48,6 +48,29 @@ namespace ToasterReskinLoader.diagnostics
             downloadCallback = Callback<DownloadItemResult_t>.Create(OnDownloadItemResult);
         }
 
+        // Releases the Steam callback and every in-flight UGC query, for
+        // Plugin.OnDisable. Pending result callbacks are dropped, not
+        // invoked: the mod-menu UI that asked for them is going away too.
+        // Order relative to harmony.UnpatchSelf does not matter. Idempotent.
+        public static void Teardown()
+        {
+            try { downloadCallback?.Dispose(); }
+            catch (Exception e) { ToasterReskinLoader.Plugin.LogError($"[WorkshopUpdateChecker] callback dispose failed: {e.Message}"); }
+            downloadCallback = null;
+
+            foreach (var kv in pending.ToList())
+            {
+                try { kv.Value?.Dispose(); }
+                catch { }
+                try { if (SteamManager.IsInitialized) SteamUGC.ReleaseQueryUGCRequest(kv.Key); }
+                catch { }
+            }
+            pending.Clear();
+            pendingItemIds.Clear();
+            pendingCallbacks.Clear();
+            downloadCallbacks.Clear();
+        }
+
         public static void CheckOne(string itemId, Action<UpdateInfo> onResult)
         {
             CheckMany(new List<string> { itemId }, list =>

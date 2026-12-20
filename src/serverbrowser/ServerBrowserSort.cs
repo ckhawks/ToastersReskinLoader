@@ -41,6 +41,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -113,6 +114,84 @@ internal static class ServerBrowserSort
             EventManager.Subscribe<SteamWorkshopItemDetailsReceived>(OnSteamWorkshopItemDetails);
         }
         catch (Exception e) { Plugin.LogWarning("[QoL] ServerBrowserSort init failed: " + e.Message); }
+
+        // The Initialize postfix only runs on a UI (re)load. When the plugin
+        // is enabled with the browser already built (a re-enable from the
+        // Mods menu), hook the live instance now.
+        try
+        {
+            var browser = CurrentBrowser();
+            if (browser != null && browser.IsInitialized)
+                HookBrowser(browser);
+        }
+        catch (Exception e) { Plugin.LogWarning("[QoL] ServerBrowserSort live hook failed: " + e.Message); }
+    }
+
+    // Reverts everything this file did to the live server browser and resets
+    // its statics, for Plugin.OnDisable. Must run AFTER the main Harmony
+    // instance is unpatched: the closing re-style / re-filter / re-sort pass
+    // goes through vanilla UpdateServerRow / IsServerShown / Compare*, and with
+    // our postfixes still attached it would just re-add the badges and the
+    // favorites tier. Idempotent and safe if Initialize never ran.
+    internal static void Teardown()
+    {
+        try { EventManager.Unsubscribe<SteamWorkshopItemDetailsReceived>(OnSteamWorkshopItemDetails); }
+        catch { }
+        _initialized = false;
+
+        try { CloseContextMenu(); }
+        catch { }
+        try { _hoverTooltip?.RemoveFromHierarchy(); }
+        catch { }
+        _hoverTooltip = null;
+
+        try
+        {
+            if (_hookedRows != null)
+                _hookedRows.RowContextClicked -= OnRowContextClicked;
+        }
+        catch { }
+        _hookedRows = null;
+
+        try
+        {
+            var browser = CurrentBrowser();
+            if (browser != null && browser.IsInitialized)
+            {
+                SetPlayersTitle(browser, percent: false);
+                foreach (var kv in SnapshotRows(browser))
+                    StripRow(kv.Value);
+                // Vanilla UpdateServerRow puts back the passwordProtected class
+                // we stripped for saved-password rows; vanilla filter + sort
+                // drop the block / treat-12-as-full hides and the favorites
+                // tier from the row order.
+                UpdateAllRows(browser);
+                FilterServers(browser);
+                SortServers(browser);
+            }
+        }
+        catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks teardown failed: " + e.Message); }
+
+        _table = null;
+        _modTitleCache.Clear();
+        _modDetailsRequested.Clear();
+    }
+
+    // Removes this file's per-row injections: the favorite star, the green
+    // saved-password lock and the hover-tooltip hooks.
+    private static void StripRow(VisualElement row)
+    {
+        if (row == null) return;
+        try
+        {
+            row.Q<Button>(FavStarName)?.RemoveFromHierarchy();
+            row.Q<Label>(UnlockBadgeName)?.RemoveFromHierarchy();
+            row.UnregisterCallback(RowMouseMoveHandler);
+            row.UnregisterCallback(RowMouseLeaveHandler);
+            row.RemoveFromClassList(TooltipMarkerCls);
+            _rowTooltipText.Remove(row);
+        }
+        catch { }
     }
 
     private static void OnSteamWorkshopItemDetails(SteamWorkshopItemDetailsReceived msg)
@@ -416,24 +495,39 @@ internal static class ServerBrowserSort
     {
         private static void Postfix(UIServerBrowser __instance)
         {
-            try
-            {
-                _table = TableField?.GetValue(__instance) as UI.Table;
-                ApplyPlayersTitle(__instance);
-
-                var rows = GetRows(__instance);
-                if (rows != null)
-                {
-                    var browserRef = __instance;
-                    rows.RowContextClicked += (endPoint, row, position) =>
-                    {
-                        if (!Enabled) return;
-                        ShowContextMenu(browserRef, endPoint, row, position);
-                    };
-                }
-            }
+            try { HookBrowser(__instance); }
             catch (Exception e) { Debug.LogWarning("[QoL] sort-tweaks Initialize postfix failed: " + e.Message); }
         }
+    }
+
+    private static void HookBrowser(UIServerBrowser browser)
+    {
+        _table = TableField?.GetValue(browser) as UI.Table;
+        ApplyPlayersTitle(browser);
+
+        // A named handler rather than a lambda so Teardown can detach it
+        // again. The previous TableRows is dropped by a UI reload, but unhook
+        // it anyway so only one table ever reports to us.
+        var rows = GetRows(browser);
+        if (rows != null)
+        {
+            if (_hookedRows != null)
+                _hookedRows.RowContextClicked -= OnRowContextClicked;
+            rows.RowContextClicked -= OnRowContextClicked;
+            rows.RowContextClicked += OnRowContextClicked;
+            _hookedRows = rows;
+        }
+    }
+
+    // The TableRows our context-menu handler is attached to.
+    private static TableRows<EndPoint> _hookedRows;
+
+    private static void OnRowContextClicked(EndPoint endPoint, VisualElement row, Vector2 position)
+    {
+        if (!Enabled) return;
+        var browser = CurrentBrowser();
+        if (browser == null) return;
+        ShowContextMenu(browser, endPoint, row, position);
     }
 
     // The table the comparators read the sort direction from.
@@ -442,6 +536,9 @@ internal static class ServerBrowserSort
     // Vanilla titles the column "PLAYERS"; sort arrows are drawn separately
     // by the table, so the title is a plain word swap.
     private static void ApplyPlayersTitle(UIServerBrowser ui)
+        => SetPlayersTitle(ui, SortTweaksEnabled);
+
+    private static void SetPlayersTitle(UIServerBrowser ui, bool percent)
     {
         try
         {
@@ -451,9 +548,9 @@ internal static class ServerBrowserSort
             {
                 if (column == null || column.name != "Players") continue;
                 string title = column.Title ?? "";
-                if (SortTweaksEnabled && !title.Contains("PLAYERS%"))
+                if (percent && !title.Contains("PLAYERS%"))
                     column.Title = title.Replace("PLAYERS", "PLAYERS%");
-                else if (!SortTweaksEnabled && title.Contains("PLAYERS%"))
+                else if (!percent && title.Contains("PLAYERS%"))
                     column.Title = title.Replace("PLAYERS%", "PLAYERS");
             }
         }
@@ -836,9 +933,19 @@ internal static class ServerBrowserSort
     // re-trigger leave events on the row and flicker.
     private static Label _hoverTooltip;
 
+    // Per-row tooltip text source, read by the shared handlers below. The
+    // handlers are static delegates (not per-row lambdas) so Teardown can
+    // unregister them from every row.
+    private static readonly ConditionalWeakTable<VisualElement, Func<string>> _rowTooltipText = new();
+    private static readonly EventCallback<MouseMoveEvent> RowMouseMoveHandler = OnRowMouseMove;
+    private static readonly EventCallback<MouseLeaveEvent> RowMouseLeaveHandler = OnRowMouseLeave;
+
     private static void AttachHoverTooltip(VisualElement row, Func<string> textFn)
     {
-        if (row == null || row.ClassListContains(TooltipMarkerCls)) return;
+        if (row == null) return;
+        _rowTooltipText.Remove(row);
+        _rowTooltipText.Add(row, textFn);
+        if (row.ClassListContains(TooltipMarkerCls)) return;
         row.AddToClassList(TooltipMarkerCls);
 
         // Tooltip should only appear when the cursor is over the wrench
@@ -847,37 +954,42 @@ internal static class ServerBrowserSort
         // right edge and the Name cell's right edge as a live hit region.
         // MouseMove drives show/hide so the tooltip appears or vanishes
         // as the cursor crosses the icon band, even within one hover.
-        row.RegisterCallback<MouseMoveEvent>(evt =>
-        {
-            // Show whenever the row scaffolding is active — same condition
-            // UpdateServerRow used to attach this handler. Gating on Enabled
-            // alone hid the "Required Mods" tooltip in the default config
-            // (saved passwords on, favorites/blocks off).
-            if (!Enabled && !SavedPasswordsEnabled && !OfficialServerBadges.Enabled) { HideHoverTooltip(); return; }
-            try
-            {
-                if (!IsMouseInIconStrip(row, evt.mousePosition))
-                {
-                    HideHoverTooltip();
-                    return;
-                }
-                string text = textFn?.Invoke();
-                if (string.IsNullOrEmpty(text)) { HideHoverTooltip(); return; }
-                var tooltip = EnsureHoverTooltip(row);
-                if (tooltip == null) return;
-                tooltip.text = text;
-                tooltip.style.display = DisplayStyle.Flex;
-                PositionTooltip(tooltip, evt.mousePosition);
-            }
-            catch (Exception e) { Debug.LogWarning("[QoL] tooltip move failed: " + e.Message); }
-        });
+        row.RegisterCallback(RowMouseMoveHandler);
 
         // MouseLeave is the only reliable way to know the cursor left
         // the row entirely (mouse-move stops firing as soon as the
         // pointer moves out). Without this the tooltip lingers when
         // the user moves off the row through the icon strip side.
-        row.RegisterCallback<MouseLeaveEvent>(_ => HideHoverTooltip());
+        row.RegisterCallback(RowMouseLeaveHandler);
     }
+
+    private static void OnRowMouseMove(MouseMoveEvent evt)
+    {
+        // Show whenever the row scaffolding is active — same condition
+        // UpdateServerRow used to attach this handler. Gating on Enabled
+        // alone hid the "Required Mods" tooltip in the default config
+        // (saved passwords on, favorites/blocks off).
+        if (!Enabled && !SavedPasswordsEnabled && !OfficialServerBadges.Enabled) { HideHoverTooltip(); return; }
+        try
+        {
+            if (evt.currentTarget is not VisualElement row) return;
+            if (!IsMouseInIconStrip(row, evt.mousePosition))
+            {
+                HideHoverTooltip();
+                return;
+            }
+            string text = _rowTooltipText.TryGetValue(row, out var textFn) ? textFn?.Invoke() : null;
+            if (string.IsNullOrEmpty(text)) { HideHoverTooltip(); return; }
+            var tooltip = EnsureHoverTooltip(row);
+            if (tooltip == null) return;
+            tooltip.text = text;
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionTooltip(tooltip, evt.mousePosition);
+        }
+        catch (Exception e) { Debug.LogWarning("[QoL] tooltip move failed: " + e.Message); }
+    }
+
+    private static void OnRowMouseLeave(MouseLeaveEvent evt) => HideHoverTooltip();
 
     // Hit region: between NameLabel's right edge and the Name cell's
     // right edge (the Config icon strip), both queried live so any layout

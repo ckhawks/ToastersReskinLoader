@@ -19,9 +19,35 @@ public static class VanillaAppearanceMode
 
     public static bool IsActive => ReskinProfileManager.IsSuspended;
 
+    private static bool subscribed;
+
     public static void Initialize()
     {
+        if (subscribed) return;
+        subscribed = true;
         EventManager.Subscribe<UINavigationChanged>(OnUINavigationChanged);
+    }
+
+    // Reverts Initialize: brings the real profile back if the vanilla menu is open, stops
+    // listening for navigation changes and removes the notice label from the Appearance view.
+    public static void Teardown()
+    {
+        try { Exit(); }
+        catch (Exception e) { Plugin.LogError($"VanillaAppearanceMode exit on teardown failed: {e}"); }
+
+        if (subscribed)
+        {
+            try { EventManager.Unsubscribe<UINavigationChanged>(OnUINavigationChanged); }
+            catch (Exception e) { Plugin.LogError($"VanillaAppearanceMode unsubscribe failed: {e}"); }
+            subscribed = false;
+        }
+
+        try
+        {
+            var view = GameSingleton<UIManager>.Instance?.GetComponent<UIAppearance>()?.View;
+            view?.Q<Label>(NoticeName)?.RemoveFromHierarchy();
+        }
+        catch (Exception e) { Plugin.LogError($"VanillaAppearanceMode notice removal failed: {e}"); }
     }
 
     private static void OnUINavigationChanged(UINavigationChanged message)

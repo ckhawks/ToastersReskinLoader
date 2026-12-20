@@ -80,6 +80,7 @@ public static class VanillaUIRetheme
             catch (Exception e) { Plugin.LogError($"[VanillaUIRetheme] Revert failed: {e}"); }
         }
         hookedRoots.Clear();
+        UnhookPopoverFields();
 
         Plugin.Log("[VanillaUIRetheme] Disabled");
     }
@@ -110,6 +111,14 @@ public static class VanillaUIRetheme
     private static void HookRoot(VisualElement root)
     {
         if (root == null || !hookedRoots.Add(root)) return;
+
+        // A new root usually means a UI reload; forget fields left behind in the old tree
+        // so the map doesn't keep discarded trees alive.
+        var detached = new List<VisualElement>();
+        foreach (var field in hookedFields.Keys)
+            if (field.panel == null) detached.Add(field);
+        foreach (var field in detached)
+            hookedFields.Remove(field);
 
         root.RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
         HookPopoverFields(root);
@@ -170,7 +179,7 @@ public static class VanillaUIRetheme
             field.AddToClassList(PopoverHookedClass);
 
             var popupField = field; // capture for closure
-            popupField.RegisterCallback<MouseDownEvent>(_ =>
+            EventCallback<MouseDownEvent> onMouseDown = _ =>
             {
                 if (!active) return;
                 popupField.schedule.Execute(() =>
@@ -178,9 +187,33 @@ public static class VanillaUIRetheme
                     if (!active) return;
                     StylePopover(popupField);
                 }).ExecuteLater(2);
-            });
+            };
+            popupField.RegisterCallback(onMouseDown);
+            hookedFields[popupField] = onMouseDown;
         }
     }
+
+    // Every popup field we hooked, with its callback, so Disable can take the hook and the
+    // marker class back off. Fields from a discarded UI tree are just dropped with the map.
+    private static readonly Dictionary<VisualElement, EventCallback<MouseDownEvent>> hookedFields = new();
+
+    private static void UnhookPopoverFields()
+    {
+        foreach (var pair in hookedFields)
+        {
+            try
+            {
+                pair.Key.UnregisterCallback(pair.Value);
+                pair.Key.RemoveFromClassList(PopoverHookedClass);
+            }
+            catch (Exception e) { Plugin.LogError($"[VanillaUIRetheme] Unhook failed: {e}"); }
+        }
+        hookedFields.Clear();
+    }
+
+    // Plugin-disable entry point. Same as Disable; named for symmetry with the other
+    // teardown hooks.
+    public static void Teardown() => Disable();
 
     private static void StylePopover(VisualElement popupField)
     {

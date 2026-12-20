@@ -86,6 +86,31 @@ internal static class UiTextShadow
         catch (Exception e) { Plugin.LogWarning("[QoL] UiTextShadow ApplyToSubtree failed: " + e.Message); }
     }
 
+    // Plugin-disable revert: unhooks the per-view re-walk and clears the inline shadow we
+    // set on every text element in the whitelisted views (the game sets none inline).
+    public static void Teardown()
+    {
+        var ui = GameSingleton<UIManager>.Instance;
+        if (ui == null) return;
+        foreach (var viewType in InGameViewTypes)
+        {
+            try
+            {
+                var view = ui.GetComponent(viewType) as UIView;
+                var root = view != null ? view.View : null;
+                if (root == null) continue;
+                root.UnregisterCallback<GeometryChangedEvent>(OnRootGeometry);
+                foreach (var te in root.Query<TextElement>().Build())
+                {
+                    StyleTextShadow cur = te.style.textShadow;
+                    if (cur.keyword == StyleKeyword.Undefined && cur.value.Equals(ShadowOn))
+                        te.style.textShadow = StyleKeyword.Null;
+                }
+            }
+            catch (Exception e) { Plugin.LogWarning("[QoL] UiTextShadow teardown failed: " + e.Message); }
+        }
+    }
+
     // Catch any in-game view that becomes visible after our initial
     // walk. b1494 has no UIView.Show: UIManager calls the internal,
     // non-virtual UIView.ApplyVisibility on every view every frame, and it

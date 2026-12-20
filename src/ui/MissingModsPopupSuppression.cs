@@ -35,6 +35,23 @@ internal static class MissingModsPopupSuppression
 {
     private const string PopupName = "missingMods";
     private const string ToggleName = "ToasterMissingModsDontShow";
+    private const string HintName = "ToasterMissingModsDontShowHint";
+
+    // Removes the toggle and hint from a missing-mods popup that is open right now. Each
+    // popup builds fresh content, so nothing else outlives the unpatched postfix.
+    internal static void Teardown()
+    {
+        try
+        {
+            var root = UITools.GetView<UIPopups>()?.View;
+            if (root == null) return;
+            foreach (var toggle in root.Query<Toggle>(ToggleName).ToList())
+                toggle.RemoveFromHierarchy();
+            foreach (var hint in root.Query<Label>(HintName).ToList())
+                hint.RemoveFromHierarchy();
+        }
+        catch (Exception e) { Plugin.LogError($"[QoL] MissingModsPopup teardown failed: {e}"); }
+    }
 
     private static Dictionary<string, string> Store =>
         Settings.Current?.trustedServerMods;
@@ -217,6 +234,7 @@ internal static class MissingModsPopupSuppression
                 var hint = new Label(
                     "Skipping is per-server. If this server changes its required mods, "
                     + "the popup will return so you can review the new set.");
+                hint.name = HintName;
                 hint.style.fontSize = 11;
                 hint.style.color = new Color(0.7f, 0.7f, 0.7f);
                 hint.style.marginTop = 2;

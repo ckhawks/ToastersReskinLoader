@@ -135,6 +135,33 @@ internal static class MainMenuButtons
         try { MatchmakingPanelOverlay.CancelRequested -= OnMatchmakingCancel; } catch { }
         try { EventManager.Unsubscribe<MatchmakingStateChanged>(OnMatchmakingStateChanged); } catch { }
         try { EventManager.Unsubscribe<ServerBrowserPingsCompleted>(OnServerBrowserPingsCompleted); } catch { }
+
+        // Stop counting as a status claimant right away: a SetOverlay already
+        // queued on the main thread checks this flag and bails. The task's
+        // own finally still clears the overlay and disposes the CTS.
+        QuickJoinInFlight = false;
+        _qjPingsCompleted = false;
+        _qjYieldedToMatchmaking = false;
+        _openedFromMainMenu = false;
+        try { ClearOverlay(); } catch { }
+
+        // Take the injected QUICK JOIN / SERVER BROWSER buttons back out of
+        // the title screen. Order relative to harmony.UnpatchSelf does not
+        // matter: the Initialize postfix only re-injects on a UI reload.
+        try { _quickJoinButton?.RemoveFromHierarchy(); } catch { }
+        try { _browserButton?.RemoveFromHierarchy(); } catch { }
+        _quickJoinButton = null;
+        _browserButton = null;
+        try
+        {
+            var menu = CurrentMenu();
+            var container = menu == null
+                ? null
+                : AccessTools.Field(typeof(UIMainMenu), "mainMenu")?.GetValue(menu) as VisualElement;
+            container?.Q<Button>(QuickJoinButtonName)?.RemoveFromHierarchy();
+            container?.Q<Button>(BrowserButtonName)?.RemoveFromHierarchy();
+        }
+        catch { }
     }
 
     [HarmonyPatch(typeof(UIMainMenu), "Initialize")]
@@ -426,7 +453,13 @@ internal static class MainMenuButtons
             Plugin.Log($"[QoL] quick-join: best is {best.IpAddress}:{best.Port} ({best.Name}) — {best.Players}/{best.MaxPlayers} @ {best.Ping}ms (score {best.Score:0.000})");
 
             MainThread.Run(() => SetOverlay("CONNECTING", best.Name));
-            MainThread.Run(() => Connect(best));
+            // Re-checked on the main thread: a Teardown between queueing and
+            // running must not still yank the player onto a server.
+            MainThread.Run(() =>
+            {
+                if (token.IsCancellationRequested) return;
+                Connect(best);
+            });
 
             // Tear down our status shortly after dispatching the connect.
             // The vanilla connection flow will drive its own UI from here.
@@ -437,9 +470,15 @@ internal static class MainMenuButtons
         catch (Exception e) { Plugin.LogError("[QoL] quick-join failed: " + e); }
         finally
         {
-            QuickJoinInFlight = false;
-            try { _qjCts?.Dispose(); } catch { }
-            _qjCts = null;
+            // Only release state that is still ours: after a plugin disable
+            // and re-enable a newer Quick Join may own the flag and the CTS.
+            var cts = _qjCts;
+            if (cts == null || cts.Token == token)
+            {
+                QuickJoinInFlight = false;
+                try { cts?.Dispose(); } catch { }
+                _qjCts = null;
+            }
             // Always ensure the status is torn down on exit — covers the
             // cancel-mid-flight path where the early `return` skipped
             // ClearOverlay above.

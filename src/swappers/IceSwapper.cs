@@ -29,6 +29,8 @@ public static class IceSwapper
                 return;
             }
         
+            RuntimeRevert.TrackMaterial(iceBottomMeshRenderer.material);
+
             if (originalTexture == null)
             {
                 originalTexture = iceBottomMeshRenderer.material.GetTexture("_BaseMap");
@@ -86,6 +88,7 @@ public static class IceSwapper
             if (decalRenderer == null || decalRenderer.enabled == visible)
                 continue;
 
+            RuntimeRevert.TrackRendererEnabled(decalRenderer);
             decalRenderer.enabled = visible;
             changed++;
         }
@@ -109,6 +112,8 @@ public static class IceSwapper
         Material mat = iceTop.material;
         if (!mat.HasProperty("_BaseColor"))
             return;
+
+        RuntimeRevert.TrackMaterial(mat);
 
         if (originalIceTopColor == null)
             originalIceTopColor = mat.GetColor("_BaseColor");
@@ -140,8 +145,20 @@ public static class IceSwapper
             return false;
         }
         
+        RuntimeRevert.TrackMaterial(iceTopMeshRenderer.material);
         iceTopMeshRenderer.material.SetFloat("_Smoothness", ReskinProfileManager.currentProfile.iceSmoothness);
 
         return true;
+    }
+
+    /// <summary>
+    /// Runtime disable. The ice materials and decal visibility are reverted by
+    /// RuntimeRevert; this drops the captured originals so a re-enable (possibly in a
+    /// different scene) re-captures them.
+    /// </summary>
+    public static void Teardown()
+    {
+        originalTexture = null;
+        originalIceTopColor = null;
     }
 }
