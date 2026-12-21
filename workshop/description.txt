@@ -1,0 +1,36 @@
+[h1]Toaster's Reskin Loader[/h1]
+[b]Reskin and customize Puck, and load reskin packs from the Steam Workshop.[/b] Subscribe to any reskin pack, then pick what you want from the [b]RESKIN MANAGER[/b] button in the main or pause menu.
+
+[h2]Reskins[/h2]
+[list]
+[*][b]Sticks and tape[/b]: skater and goalie sticks, your own stick separate from everyone else's, and blade and shaft tape.
+[*][b]Skaters and goalies[/b]: jerseys, helmets, goalie leg pads, masks and cages, lettering and number colours.
+[*][b]Blue and Red set separately[/b], with your own team names and team colours.
+[*][b]Pucks[/b]: puck skins, a puck randomizer, and Puck FX (outline, trail, silhouette).
+[*][b]Arena[/b]: ice, boards, glass, goal net, and show or hide the hangar, crowd, banners, scoreboard and more.
+[*][b]Skybox[/b]: sky tint, sun and atmosphere.
+[*][b]Presets[/b]: save a whole look and switch to it in one click. Packs can ship presets too.
+[/list]
+Reskins are only visible to you.
+
+[h2]Appearance and emotes[/h2]
+[list]
+[*]Hats, body type, skin tone and facial hair. Other TRL users see these.
+[*]:name: emotes in chat, including your own uploaded on puckstats.io.
+[/list]
+
+[h2]Quality of life[/h2]
+Server browser favourites, saved passwords and Quick Join, a friends-in-game board, chat and scoreboard options, minimap customization, colour correction, an F8 free camera, and more.
+
+[b]Full feature list:[/b] https://github.com/ckhawks/ToastersReskinLoader/blob/main/FEATURES.md
+
+[h2]Making reskin packs[/h2]
+Guide: https://github.com/ckhawks/ToastersReskinLoader/wiki/Making-a-Reskin-Pack
+[b]Pack makers:[/b] tape is a single square image using the "tape" type, and can go on any blade or shaft.
+
+Need support with any of Toaster's Mods, or help with Puck modding in general? Join Toaster's Rink Discord server https://discord.gg/mCmX5dwzsj
+
+Enjoy my mods and want to support the time investment making mods for you? https://ko-fi.com/stellaric
+
+Source
+https://github.com/ckhawks/ToastersReskinLoader

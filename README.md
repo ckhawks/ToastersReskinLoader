@@ -4,8 +4,8 @@ Puck clientside mod that allows users to change their textures and visuals at ru
 ## Tutorial: Making a Reskin Pack
 https://github.com/ckhawks/ToastersReskinLoader/wiki/Making-a-Reskin-Pack
 
-## Features / Planned / Known Issues
-https://github.com/ckhawks/ToastersReskinLoader/wiki/Current-and-Planned-Features
+## Features
+See [FEATURES.md](FEATURES.md) for the full list.
 
 ## For Help
 If you need assistance using Toaster's Reskin Loader, please join the [Toaster's Rink / Puck Modding Discord server](https://discord.gg/mCmX5dwzsj).
