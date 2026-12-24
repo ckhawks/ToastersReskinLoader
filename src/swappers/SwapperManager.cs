@@ -261,6 +261,7 @@ public static class SwapperManager
         {
             StickTapeSwapper.ClearTapeCache();
             JerseySwapper.ClearJerseyCache();
+            ToasterReskinLoaderAPI.ClearJerseyOverrides();
             GoalieEquipmentSwapper.ClearEquipmentCache();
             GoalieHelmetSwapper.ClearHelmetCache();
             SkaterHelmetSwapper.ClearHelmetCache();

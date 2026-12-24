@@ -119,6 +119,14 @@ public static class JerseySwapper
         if (player == null)
             return;
 
+        // Another mod dresses this player (Companion's hub jerseys); it keeps the female copy in
+        // sync itself through GenderSwapper.SyncJerseyBlocks.
+        if (ToasterReskinLoaderAPI.IsJerseyOverridden(player.OwnerClientId))
+        {
+            PlayerTextSwapper.SetPlayerTextColors(player);
+            return;
+        }
+
         Plugin.LogDebug($"Setting jersey for {player.Username} {player.Team} isReplay {player.IsReplay}");
         PlayerTeam team = player.Team;
 
