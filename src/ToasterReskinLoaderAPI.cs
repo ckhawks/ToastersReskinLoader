@@ -151,6 +151,28 @@ public static class ToasterReskinLoaderAPI
     public static void UnregisterSettingsPanel(string id)
         => SettingsPanelRegistry.Unregister(id);
 
+    private static readonly System.Collections.Generic.HashSet<ulong> _jerseyOverrides =
+        new System.Collections.Generic.HashSet<ulong>();
+
+    /// <summary>
+    /// Another mod is dressing this player's jersey (Toaster's Rink Companion does in hubs, where
+    /// each player can wear their own kit). While set, TRL leaves that player's torso and groin
+    /// alone: no reskin and no write-back of the vanilla jersey. Clear it to hand the player back;
+    /// the caller then re-applies the player's customizations so TRL paints them again.
+    /// Keyed by the player's OwnerClientId, so it does not outlive the server session.
+    /// </summary>
+    public static void SetJerseyOverride(ulong clientId, bool overridden)
+    {
+        if (overridden) _jerseyOverrides.Add(clientId);
+        else _jerseyOverrides.Remove(clientId);
+    }
+
+    /// <summary>Whether another mod has taken this player's jersey (see SetJerseyOverride).</summary>
+    public static bool IsJerseyOverridden(ulong clientId) => _jerseyOverrides.Contains(clientId);
+
+    /// <summary>Forgets every jersey override. Called when the session ends.</summary>
+    internal static void ClearJerseyOverrides() => _jerseyOverrides.Clear();
+
     /// <summary>Call this internally whenever team color settings change.</summary>
     internal static void NotifyTeamColorsChanged()
     {
