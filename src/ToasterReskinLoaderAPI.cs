@@ -47,26 +47,38 @@ public static class ToasterReskinLoaderAPI
     /// </summary>
     public static event Action OnTeamColorsChanged;
 
+    // These read the look currently shown on the Blue/Red game side. With "my team
+    // follows my side" on, that is the resolved slot (so a mod reading BlueTeamColor
+    // stays consistent with what TRL renders on the Blue side).
+
     /// <summary>Whether custom team colors are enabled by the user.</summary>
     public static bool TeamColorsEnabled =>
-        (ReskinProfileManager.currentProfile?.blueTeamColorEnabled ?? false)
-        || (ReskinProfileManager.currentProfile?.redTeamColorEnabled ?? false);
+        TeamLooks.For(PlayerTeam.Blue).TeamColorEnabled
+        || TeamLooks.For(PlayerTeam.Red).TeamColorEnabled;
 
-    /// <summary>The user's custom blue team color, or the default if not customized.</summary>
+    /// <summary>The custom color shown on the Blue side, or the default if not customized.</summary>
     public static Color BlueTeamColor =>
-        ReskinProfileManager.currentProfile?.blueTeamColor ?? DefaultBlue;
+        ReskinProfileManager.currentProfile != null
+            ? TeamLooks.For(PlayerTeam.Blue).TeamColor
+            : DefaultBlue;
 
-    /// <summary>The user's custom red team color, or the default if not customized.</summary>
+    /// <summary>The custom color shown on the Red side, or the default if not customized.</summary>
     public static Color RedTeamColor =>
-        ReskinProfileManager.currentProfile?.redTeamColor ?? DefaultRed;
+        ReskinProfileManager.currentProfile != null
+            ? TeamLooks.For(PlayerTeam.Red).TeamColor
+            : DefaultRed;
 
-    /// <summary>The user's custom blue team name, or null/empty if not set.</summary>
+    /// <summary>The custom name shown on the Blue side, or empty if not set.</summary>
     public static string BlueTeamName =>
-        ReskinProfileManager.currentProfile?.blueTeamName ?? "";
+        ReskinProfileManager.currentProfile != null
+            ? TeamLooks.For(PlayerTeam.Blue).TeamName
+            : "";
 
-    /// <summary>The user's custom red team name, or null/empty if not set.</summary>
+    /// <summary>The custom name shown on the Red side, or empty if not set.</summary>
     public static string RedTeamName =>
-        ReskinProfileManager.currentProfile?.redTeamName ?? "";
+        ReskinProfileManager.currentProfile != null
+            ? TeamLooks.For(PlayerTeam.Red).TeamName
+            : "";
 
     // ── Minimap settings ────────────────────────────────────────────────
 

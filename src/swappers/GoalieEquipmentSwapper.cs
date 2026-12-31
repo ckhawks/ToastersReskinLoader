@@ -91,38 +91,23 @@ namespace ToasterReskinLoader.swappers
             }
 
             // Apply textures based on team
-            if (team == PlayerTeam.Blue)
-            {
-                ApplyLegPadTexture(leftRenderer, player.OwnerClientId, team, "left",
-                    ReskinProfileManager.currentProfile.blueLegPadLeft,
-                    ReskinProfileManager.currentProfile.blueLegPadDefaultColor);
-                ApplyLegPadTexture(rightRenderer, player.OwnerClientId, team, "right",
-                    ReskinProfileManager.currentProfile.blueLegPadRight,
-                    ReskinProfileManager.currentProfile.blueLegPadDefaultColor);
-            }
-            else // Red
-            {
-                ApplyLegPadTexture(leftRenderer, player.OwnerClientId, team, "left",
-                    ReskinProfileManager.currentProfile.redLegPadLeft,
-                    ReskinProfileManager.currentProfile.redLegPadDefaultColor);
-                ApplyLegPadTexture(rightRenderer, player.OwnerClientId, team, "right",
-                    ReskinProfileManager.currentProfile.redLegPadRight,
-                    ReskinProfileManager.currentProfile.redLegPadDefaultColor);
-            }
+            TeamLook look = TeamLooks.For(team);
+            ApplyLegPadTexture(leftRenderer, player.OwnerClientId, team, "left",
+                look.LegPadLeft, look.LegPadDefaultColor);
+            ApplyLegPadTexture(rightRenderer, player.OwnerClientId, team, "right",
+                look.LegPadRight, look.LegPadDefaultColor);
 
             Plugin.LogDebug($"Set leg pads for {player.Username} ({team})");
         }
 
         // Updates leg pads for all players on a team
-        private static void UpdateTeamLegPads(PlayerTeam team)
+        private static void UpdateTeamLegPads(PlayerTeam lookSlot)
         {
-            var players = PlayerRegistry.GetPlayersByTeam(team);
-            foreach (Player player in players)
+            foreach (Player player in PlayerRegistry.GetPlayers())
             {
-                if (player.Role == PlayerRole.Goalie)
-                {
-                    SetLegPadsForPlayer(player);
-                }
+                if (player == null || player.Role != PlayerRole.Goalie) continue;
+                if (!TeamLooks.IsSide(player.Team) || TeamLooks.SlotFor(player.Team) != lookSlot) continue;
+                SetLegPadsForPlayer(player);
             }
         }
 

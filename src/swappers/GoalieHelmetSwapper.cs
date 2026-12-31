@@ -146,18 +146,9 @@ namespace ToasterReskinLoader.swappers
                 return;
             }
 
-            if (team == PlayerTeam.Blue)
-            {
-                ApplyHeadgearTexture(helmetRenderer, player.OwnerClientId, team, "helmet",
-                    ReskinProfileManager.currentProfile.blueGoalieHelmet,
-                    ReskinProfileManager.currentProfile.blueGoalieHelmetColor);
-            }
-            else // Red
-            {
-                ApplyHeadgearTexture(helmetRenderer, player.OwnerClientId, team, "helmet",
-                    ReskinProfileManager.currentProfile.redGoalieHelmet,
-                    ReskinProfileManager.currentProfile.redGoalieHelmetColor);
-            }
+            TeamLook look = TeamLooks.For(team);
+            ApplyHeadgearTexture(helmetRenderer, player.OwnerClientId, team, "helmet",
+                look.GoalieHelmet, look.GoalieHelmetColor);
         }
 
         // Sets mask (neck shield) for a goalie player
@@ -172,18 +163,9 @@ namespace ToasterReskinLoader.swappers
                 return;
             }
 
-            if (team == PlayerTeam.Blue)
-            {
-                ApplyHeadgearTexture(maskRenderer, player.OwnerClientId, team, "mask",
-                    ReskinProfileManager.currentProfile.blueGoalieMask,
-                    ReskinProfileManager.currentProfile.blueGoalieMaskColor);
-            }
-            else // Red
-            {
-                ApplyHeadgearTexture(maskRenderer, player.OwnerClientId, team, "mask",
-                    ReskinProfileManager.currentProfile.redGoalieMask,
-                    ReskinProfileManager.currentProfile.redGoalieMaskColor);
-            }
+            TeamLook look = TeamLooks.For(team);
+            ApplyHeadgearTexture(maskRenderer, player.OwnerClientId, team, "mask",
+                look.GoalieMask, look.GoalieMaskColor);
         }
 
         // Sets cage for a goalie player (color only)
@@ -200,32 +182,21 @@ namespace ToasterReskinLoader.swappers
 
             // Cage only has color, no texture
             RuntimeRevert.TrackMaterial(cageRenderer.material);
-            if (team == PlayerTeam.Blue)
-            {
-                Color currentColor = cageRenderer.material.color;
-                Color newColor = ReskinProfileManager.currentProfile.blueGoalieCageColor;
-                Plugin.LogDebug($"Changing blue cage color from {currentColor} to {newColor}");
-                cageRenderer.material.color = newColor;
-            }
-            else // Red
-            {
-                Color currentColor = cageRenderer.material.color;
-                Color newColor = ReskinProfileManager.currentProfile.redGoalieCageColor;
-                Plugin.LogDebug($"Changing red cage color from {currentColor} to {newColor}");
-                cageRenderer.material.color = newColor;
-            }
+            TeamLook look = TeamLooks.For(team);
+            Color currentColor = cageRenderer.material.color;
+            Color newColor = look.GoalieCageColor;
+            Plugin.LogDebug($"Changing {team} cage color from {currentColor} to {newColor}");
+            cageRenderer.material.color = newColor;
         }
 
         // Updates headgear for all players on a team
-        private static void UpdateTeamHeadgear(PlayerTeam team)
+        private static void UpdateTeamHeadgear(PlayerTeam lookSlot)
         {
-            var players = PlayerRegistry.GetPlayersByTeam(team);
-            foreach (Player player in players)
+            foreach (Player player in PlayerRegistry.GetPlayers())
             {
-                if (player.Role == PlayerRole.Goalie)
-                {
-                    SetHeadgearForPlayer(player);
-                }
+                if (player == null || player.Role != PlayerRole.Goalie) continue;
+                if (!TeamLooks.IsSide(player.Team) || TeamLooks.SlotFor(player.Team) != lookSlot) continue;
+                SetHeadgearForPlayer(player);
             }
         }
 

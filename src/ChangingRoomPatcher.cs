@@ -125,17 +125,10 @@ namespace ToasterReskinLoader
             }
 
             ReskinRegistry.ReskinEntry entry = null;
-            if (team == PlayerTeam.Blue)
+            if (TeamLooks.IsSide(team))
             {
-                entry = side == "left"
-                    ? ReskinProfileManager.currentProfile.blueLegPadLeft
-                    : ReskinProfileManager.currentProfile.blueLegPadRight;
-            }
-            else if (team == PlayerTeam.Red)
-            {
-                entry = side == "left"
-                    ? ReskinProfileManager.currentProfile.redLegPadLeft
-                    : ReskinProfileManager.currentProfile.redLegPadRight;
+                TeamLook look = TeamLooks.For(team);
+                entry = side == "left" ? look.LegPadLeft : look.LegPadRight;
             }
 
             if (entry?.Path != null)
@@ -150,9 +143,9 @@ namespace ToasterReskinLoader
             else
             {
                 // Restore original texture when set to "unchanged"
-                Color defaultColor = team == PlayerTeam.Blue
-                    ? ReskinProfileManager.currentProfile.blueLegPadDefaultColor
-                    : ReskinProfileManager.currentProfile.redLegPadDefaultColor;
+                Color defaultColor = TeamLooks.IsSide(team)
+                    ? TeamLooks.For(team).LegPadDefaultColor
+                    : Color.white;
                 SwapperUtils.RestoreOriginalTexture(renderer.material, originalLegPadTextures[side], defaultColor);
                 Plugin.LogDebug($"Restored {side} leg pad to original for {team}");
             }
@@ -174,17 +167,13 @@ namespace ToasterReskinLoader
                     // Main goalie mask shell: "Helmet Cage & Neck Guard (Goalie)"
                     if (name.Contains("helmet") && name.Contains("goalie"))
                     {
-                        var entry = team == PlayerTeam.Blue
-                            ? ReskinProfileManager.currentProfile.blueGoalieHelmet
-                            : ReskinProfileManager.currentProfile.redGoalieHelmet;
+                        var entry = TeamLooks.For(team).GoalieHelmet;
                         ApplyOrRestoreHead(renderer, name, entry);
                     }
                     // Standalone neck guard texture
                     else if (name == "neck guard")
                     {
-                        var entry = team == PlayerTeam.Blue
-                            ? ReskinProfileManager.currentProfile.blueGoalieMask
-                            : ReskinProfileManager.currentProfile.redGoalieMask;
+                        var entry = TeamLooks.For(team).GoalieMask;
                         ApplyOrRestoreHead(renderer, name, entry);
                     }
                     // Standalone cage - no texture, colors handled by ChangingRoomHelper.ApplyHelmetColors
@@ -240,9 +229,7 @@ namespace ToasterReskinLoader
                     // Skater helmets: texture only (colors handled by ChangingRoomHelper.ApplyHelmetColors)
                     if (name.Contains("helmet") && !name.Contains("cage") && !name.Contains("neck"))
                     {
-                        ReskinRegistry.ReskinEntry entry = team == PlayerTeam.Blue
-                            ? ReskinProfileManager.currentProfile.blueSkaterHelmet
-                            : ReskinProfileManager.currentProfile.redSkaterHelmet;
+                        ReskinRegistry.ReskinEntry entry = TeamLooks.For(team).SkaterHelmet;
 
                         ApplyOrRestoreHead(renderer, name, entry);
                     }
@@ -263,25 +250,11 @@ namespace ToasterReskinLoader
                 ReskinRegistry.ReskinEntry torsoEntry = null;
                 ReskinRegistry.ReskinEntry groinEntry = null;
 
-                if (team == PlayerTeam.Blue)
+                if (TeamLooks.IsSide(team))
                 {
-                    torsoEntry = role == PlayerRole.Goalie
-                        ? ReskinProfileManager.currentProfile.blueGoalieTorso
-                        : ReskinProfileManager.currentProfile.blueSkaterTorso;
-
-                    groinEntry = role == PlayerRole.Goalie
-                        ? ReskinProfileManager.currentProfile.blueGoalieGroin
-                        : ReskinProfileManager.currentProfile.blueSkaterGroin;
-                }
-                else if (team == PlayerTeam.Red)
-                {
-                    torsoEntry = role == PlayerRole.Goalie
-                        ? ReskinProfileManager.currentProfile.redGoalieTorso
-                        : ReskinProfileManager.currentProfile.redSkaterTorso;
-
-                    groinEntry = role == PlayerRole.Goalie
-                        ? ReskinProfileManager.currentProfile.redGoalieGroin
-                        : ReskinProfileManager.currentProfile.redSkaterGroin;
+                    TeamLook look = TeamLooks.For(team);
+                    torsoEntry = role == PlayerRole.Goalie ? look.GoalieTorso : look.SkaterTorso;
+                    groinEntry = role == PlayerRole.Goalie ? look.GoalieGroin : look.SkaterGroin;
                 }
 
                 if (torsoEntry != null && torsoEntry.Path != null && playerMesh.PlayerTorso != null)

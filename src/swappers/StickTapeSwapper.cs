@@ -296,28 +296,19 @@ public static class StickTapeSwapper
     private static (string mode, ReskinRegistry.ReskinEntry entry, Color color) GetTapeSettings(
         PlayerTeam team, PlayerRole role, string tapePart)
     {
-        var p = ReskinProfileManager.currentProfile;
+        TeamLook look = TeamLooks.For(team);
+        if (!TeamLooks.IsSide(team)) return ("Unchanged", null, Color.white);
 
-        return (team, role, tapePart) switch
+        if (role == PlayerRole.Goalie)
         {
-            (PlayerTeam.Blue, PlayerRole.Goalie, "blade") =>
-                (p.blueGoalieBladeTapeMode ?? "Unchanged", p.blueGoalieBladeTape, p.blueGoalieBladeTapeColor),
-            (PlayerTeam.Blue, PlayerRole.Goalie, "shaft") =>
-                (p.blueGoalieShaftTapeMode ?? "Unchanged", p.blueGoalieShaftTape, p.blueGoalieShaftTapeColor),
-            (PlayerTeam.Blue, _, "blade") =>
-                (p.blueSkaterBladeTapeMode ?? "Unchanged", p.blueSkaterBladeTape, p.blueSkaterBladeTapeColor),
-            (PlayerTeam.Blue, _, "shaft") =>
-                (p.blueSkaterShaftTapeMode ?? "Unchanged", p.blueSkaterShaftTape, p.blueSkaterShaftTapeColor),
-            (PlayerTeam.Red, PlayerRole.Goalie, "blade") =>
-                (p.redGoalieBladeTapeMode ?? "Unchanged", p.redGoalieBladeTape, p.redGoalieBladeTapeColor),
-            (PlayerTeam.Red, PlayerRole.Goalie, "shaft") =>
-                (p.redGoalieShaftTapeMode ?? "Unchanged", p.redGoalieShaftTape, p.redGoalieShaftTapeColor),
-            (PlayerTeam.Red, _, "blade") =>
-                (p.redSkaterBladeTapeMode ?? "Unchanged", p.redSkaterBladeTape, p.redSkaterBladeTapeColor),
-            (PlayerTeam.Red, _, "shaft") =>
-                (p.redSkaterShaftTapeMode ?? "Unchanged", p.redSkaterShaftTape, p.redSkaterShaftTapeColor),
-            _ => ("Unchanged", null, Color.white)
-        };
+            return tapePart == "shaft"
+                ? (look.GoalieShaftTapeMode ?? "Unchanged", look.GoalieShaftTape, look.GoalieShaftTapeColor)
+                : (look.GoalieBladeTapeMode ?? "Unchanged", look.GoalieBladeTape, look.GoalieBladeTapeColor);
+        }
+
+        return tapePart == "shaft"
+            ? (look.SkaterShaftTapeMode ?? "Unchanged", look.SkaterShaftTape, look.SkaterShaftTapeColor)
+            : (look.SkaterBladeTapeMode ?? "Unchanged", look.SkaterBladeTape, look.SkaterBladeTapeColor);
     }
 
     public const string OwnershipRequirement = "Own at least one tape in Puck to use TRL tapes.";
@@ -424,10 +415,32 @@ public static class StickTapeSwapper
 
     public static void OnRedGoalieTapeChanged() => ApplyToLocalStick(PlayerTeam.Red, PlayerRole.Goalie);
 
-    private static void ApplyToLocalStick(PlayerTeam team, PlayerRole role)
+    private static void ApplyToLocalStick(PlayerTeam lookSlot, PlayerRole role)
     {
         var stick = GetLocalPlayerStick();
-        if (stick != null && stick.Player.Team == team && stick.Player.Role == role)
+        if (stick == null || !TeamLooks.IsSide(stick.Player.Team)) return;
+        if (TeamLooks.SlotFor(stick.Player.Team) == lookSlot && stick.Player.Role == role)
             SetStickTapeForPlayer(stick);
+    }
+
+    public static void RefreshLocalTapes()
+    {
+        try
+        {
+            var local = PlayerRegistry.LocalPlayer;
+            if (local == null) return;
+            foreach (var player in PlayerRegistry.GetPlayers())
+            {
+                if (player == null || player.Stick == null) continue;
+                bool isReplayLocal = player.IsReplay &&
+                    local.OwnerClientId == player.OwnerClientId - 1337UL;
+                if (!player.IsLocalPlayer && !isReplayLocal) continue;
+                SetStickTapeForPlayer(player.Stick);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogDebug($"RefreshLocalTapes error: {e.Message}");
+        }
     }
 }

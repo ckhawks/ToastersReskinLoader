@@ -91,34 +91,20 @@ public static class PlayerTextSwapper
             Color textColor;
             Color outlineColor;
             float outlineWidth;
-            if (player.Team == PlayerTeam.Blue)
+            if (TeamLooks.IsSide(player.Team))
             {
+                TeamLook look = TeamLooks.For(player.Team);
                 if (player.Role == PlayerRole.Goalie)
                 {
-                    textColor = ReskinProfileManager.currentProfile.blueGoalieLetteringColor;
-                    outlineColor = ReskinProfileManager.currentProfile.blueGoalieNumberOutlineColor;
-                    outlineWidth = ReskinProfileManager.currentProfile.blueGoalieNumberOutlineWidth;
+                    textColor = look.GoalieLetteringColor;
+                    outlineColor = look.GoalieNumberOutlineColor;
+                    outlineWidth = look.GoalieNumberOutlineWidth;
                 }
                 else
                 {
-                    textColor = ReskinProfileManager.currentProfile.blueSkaterLetteringColor;
-                    outlineColor = ReskinProfileManager.currentProfile.blueSkaterNumberOutlineColor;
-                    outlineWidth = ReskinProfileManager.currentProfile.blueSkaterNumberOutlineWidth;
-                }
-            }
-            else if (player.Team == PlayerTeam.Red)
-            {
-                if (player.Role == PlayerRole.Goalie)
-                {
-                    textColor = ReskinProfileManager.currentProfile.redGoalieLetteringColor;
-                    outlineColor = ReskinProfileManager.currentProfile.redGoalieNumberOutlineColor;
-                    outlineWidth = ReskinProfileManager.currentProfile.redGoalieNumberOutlineWidth;
-                }
-                else
-                {
-                    textColor = ReskinProfileManager.currentProfile.redSkaterLetteringColor;
-                    outlineColor = ReskinProfileManager.currentProfile.redSkaterNumberOutlineColor;
-                    outlineWidth = ReskinProfileManager.currentProfile.redSkaterNumberOutlineWidth;
+                    textColor = look.SkaterLetteringColor;
+                    outlineColor = look.SkaterNumberOutlineColor;
+                    outlineWidth = look.SkaterNumberOutlineWidth;
                 }
             }
             else
@@ -173,17 +159,15 @@ public static class PlayerTextSwapper
         }
     }
 
-    public static void UpdateTeamLettering(PlayerTeam team, PlayerRole? role = null)
+    public static void UpdateTeamLettering(PlayerTeam lookSlot, PlayerRole? role = null)
     {
         var players = UnityEngine.Object.FindObjectsByType<Player>();
         foreach (var player in players)
         {
-            if (player.Team == team)
+            if (!TeamLooks.IsSide(player.Team) || TeamLooks.SlotFor(player.Team) != lookSlot) continue;
+            if (role == null || player.Role == role)
             {
-                if (role == null || player.Role == role)
-                {
-                    SetPlayerTextColors(player);
-                }
+                SetPlayerTextColors(player);
             }
         }
     }

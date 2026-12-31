@@ -104,32 +104,21 @@ namespace ToasterReskinLoader.swappers
                 return;
             }
 
-            if (team == PlayerTeam.Blue)
-            {
-                ApplyHelmetTexture(helmetRenderer, player.OwnerClientId, team,
-                    ReskinProfileManager.currentProfile.blueSkaterHelmet,
-                    ReskinProfileManager.currentProfile.blueSkaterHelmetColor);
-            }
-            else // Red
-            {
-                ApplyHelmetTexture(helmetRenderer, player.OwnerClientId, team,
-                    ReskinProfileManager.currentProfile.redSkaterHelmet,
-                    ReskinProfileManager.currentProfile.redSkaterHelmetColor);
-            }
+            TeamLook look = TeamLooks.For(team);
+            ApplyHelmetTexture(helmetRenderer, player.OwnerClientId, team,
+                look.SkaterHelmet, look.SkaterHelmetColor);
 
             Plugin.LogDebug($"Set helmet for {player.Username} ({team})");
         }
 
         // Updates helmets for all skaters on a team
-        private static void UpdateTeamSkaterHelmets(PlayerTeam team)
+        private static void UpdateTeamSkaterHelmets(PlayerTeam lookSlot)
         {
-            var players = PlayerRegistry.GetPlayersByTeam(team);
-            foreach (Player player in players)
+            foreach (Player player in PlayerRegistry.GetPlayers())
             {
-                if (player.Role != PlayerRole.Goalie)
-                {
-                    SetHelmetForPlayer(player);
-                }
+                if (player == null || player.Role == PlayerRole.Goalie) continue;
+                if (!TeamLooks.IsSide(player.Team) || TeamLooks.SlotFor(player.Team) != lookSlot) continue;
+                SetHelmetForPlayer(player);
             }
         }
 

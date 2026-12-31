@@ -21,30 +21,19 @@ public static class SwapperManager
         SetStickReskinForPlayer(PlayerRegistry.LocalPlayer);
     }
 
-    public static void OnBlueTeamStickChanged()
-    {
-        List<Player> bluePlayers = GetSpawnedPlayersByTeam(PlayerTeam.Blue);
-        foreach (Player bluePlayer in bluePlayers)
-        {
-            if (!bluePlayer.IsLocalPlayer)
-                SetStickReskinForPlayer(bluePlayer);
-        }
-    }
+    public static void OnBlueTeamStickChanged() => OnTeamStickChanged(PlayerTeam.Blue);
+    public static void OnRedTeamStickChanged() => OnTeamStickChanged(PlayerTeam.Red);
 
-    public static void OnRedTeamStickChanged()
+    private static void OnTeamStickChanged(PlayerTeam lookSlot)
     {
-        List<Player> redPlayers = GetSpawnedPlayersByTeam(PlayerTeam.Red);
-        foreach (Player redPlayer in redPlayers)
+        foreach (Player player in PlayerRegistry.GetPlayers())
         {
-            if (!redPlayer.IsLocalPlayer)
-                SetStickReskinForPlayer(redPlayer);
+            if (player == null || player.IsLocalPlayer) continue;
+            if (!player.IsCharacterSpawned) continue;
+            if (!TeamLooks.IsSide(player.Team)) continue;
+            if (TeamLooks.SlotFor(player.Team) != lookSlot) continue;
+            SetStickReskinForPlayer(player);
         }
-    }
-
-    // PlayerManager.GetSpawnedPlayersByTeam is gone in B1494; same filter over the registry.
-    private static List<Player> GetSpawnedPlayersByTeam(PlayerTeam team)
-    {
-        return PlayerRegistry.GetPlayersByTeam(team).Where(p => p.IsCharacterSpawned).ToList();
     }
 
     public static void OnBlueHelmetsChanged()
@@ -69,41 +58,14 @@ public static class SwapperManager
         // Replay players have their OwnerClientId offset by 1337 from the original player
         bool isReplayLocalPlayer = player.IsReplay &&
                                    PlayerRegistry.LocalPlayer?.OwnerClientId == player.OwnerClientId - 1337UL;
+        if (!TeamLooks.IsSide(player.Team)) return;
 
-        switch (player.Team)
-        {
-            case PlayerTeam.Blue when player.IsLocalPlayer || isReplayLocalPlayer:
-                StickSwapper.SetStickTexture(player.Stick,
-                    player.Role == PlayerRole.Attacker
-                        ? ReskinProfileManager.currentProfile.stickAttackerBluePersonal
-                        : ReskinProfileManager.currentProfile.stickGoalieBluePersonal);
-
-                return;
-            case PlayerTeam.Blue:
-                StickSwapper.SetStickTexture(player.Stick,
-                    player.Role == PlayerRole.Attacker
-                        ? ReskinProfileManager.currentProfile.stickAttackerBlue
-                        : ReskinProfileManager.currentProfile.stickGoalieBlue);
-
-                return;
-            case PlayerTeam.Red when player.IsLocalPlayer || isReplayLocalPlayer:
-                StickSwapper.SetStickTexture(player.Stick,
-                    player.Role == PlayerRole.Attacker
-                        ? ReskinProfileManager.currentProfile.stickAttackerRedPersonal
-                        : ReskinProfileManager.currentProfile.stickGoalieRedPersonal);
-                return;
-            case PlayerTeam.Red:
-                StickSwapper.SetStickTexture(player.Stick,
-                    player.Role == PlayerRole.Attacker
-                        ? ReskinProfileManager.currentProfile.stickAttackerRed
-                        : ReskinProfileManager.currentProfile.stickGoalieRed);
-                break;
-            case PlayerTeam.None:
-            case PlayerTeam.Spectator:
-                break;
-            default:
-                throw new ArgumentOutOfRangeException();
-        }
+        TeamLook look = TeamLooks.For(player.Team);
+        bool personal = player.IsLocalPlayer || isReplayLocalPlayer;
+        ReskinRegistry.ReskinEntry entry = player.Role == PlayerRole.Goalie
+            ? (personal ? look.StickGoaliePersonal : look.StickGoalie)
+            : (personal ? look.StickAttackerPersonal : look.StickAttacker);
+        StickSwapper.SetStickTexture(player.Stick, entry);
     }
 
     // This patch makes the jersey change when a player spawns
@@ -355,6 +317,7 @@ public static class SwapperManager
         Plugin.Log($"OnSceneLoaded: {scene.name}");
         // Free revert snapshots of objects the previous scene took with it.
         RuntimeRevert.PruneDestroyed();
+        TeamLooks.OnSceneLoaded(scene.name.Equals("locker_room"));
         ToasterReskinLoader.display.ArenaVisualsToggle.InvalidateCache();
         ToasterReskinLoader.display.PatchMinimapRotation.ResetTracking();
         ToasterReskinLoader.hud.PatchPlayerUsernameColors.ResetTracking();
@@ -413,11 +376,12 @@ public static class SwapperManager
     public static void OnBlueJerseyChanged() => OnJerseyChanged(PlayerTeam.Blue);
     public static void OnRedJerseyChanged() => OnJerseyChanged(PlayerTeam.Red);
 
-    private static void OnJerseyChanged(PlayerTeam team)
+    private static void OnJerseyChanged(PlayerTeam lookSlot)
     {
-        List<Player> players = PlayerRegistry.GetPlayersByTeam(team);
-        foreach (Player player in players)
+        foreach (Player player in PlayerRegistry.GetPlayers())
         {
+            if (player == null || !TeamLooks.IsSide(player.Team)) continue;
+            if (TeamLooks.SlotFor(player.Team) != lookSlot) continue;
             try
             {
                 JerseySwapper.SetJerseyForPlayer(player);
@@ -427,6 +391,30 @@ public static class SwapperManager
                 Plugin.LogError($"Error when setting jersey for {player.Username}: {e.Message}");
             }
         }
+    }
+
+    /// <summary>
+    /// Re-applies everything that depends on which look slot is mapped to which game side.
+    /// Called when the local player changes sides (follow-my-side) or the mode is toggled.
+    /// </summary>
+    public static void RefreshTeamLooks()
+    {
+        RunStep(("GoalFrameColors", ArenaSwapper.UpdateGoalFrameColors));
+        RunStep(("BlueJersey", OnBlueJerseyChanged));
+        RunStep(("RedJersey", OnRedJerseyChanged));
+        RunStep(("PersonalStick", OnPersonalStickChanged));
+        RunStep(("BlueTeamStick", OnBlueTeamStickChanged));
+        RunStep(("RedTeamStick", OnRedTeamStickChanged));
+        RunStep(("BlueLegPads", OnBlueLegPadsChanged));
+        RunStep(("RedLegPads", OnRedLegPadsChanged));
+        RunStep(("BlueGoalieHelmets", OnBlueHelmetsChanged));
+        RunStep(("RedGoalieHelmets", OnRedHelmetsChanged));
+        RunStep(("BlueSkaterHelmets", SkaterHelmetSwapper.OnBlueHelmetsChanged));
+        RunStep(("RedSkaterHelmets", SkaterHelmetSwapper.OnRedHelmetsChanged));
+        RunStep(("Tape", StickTapeSwapper.RefreshLocalTapes));
+        RunStep(("TeamIndicator", TeamIndicatorSwapper.Refresh));
+        RunStep(("Minimap", MinimapSwapper.RefreshAll));
+        RunStep(("TeamColors", ToasterReskinLoaderAPI.NotifyTeamColorsChanged));
     }
 
     public static void OnBlueLegPadsChanged()

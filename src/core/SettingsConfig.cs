@@ -152,6 +152,11 @@ public class SettingsConfig
     // color when that team's override is on, the vanilla color otherwise.
     // Default off (vanilla stripe).
     public bool scoreboardTeamColorRowBackground = false;
+    // Team looks: by default the Blue profile look is the Blue side and Red
+    // is the Red side. When on, the Blue profile look ("my team") follows the
+    // local player's current side and the Red profile look ("opponent") is
+    // shown on the other side. Personal viewing preference, not shared.
+    public bool enableTeamLooksFollowSide = false;
     // Show each player's chosen helmet flag left of their name in chat and
     // on the TAB scoreboard (hud/PlayerFlags). Experimental. Default on.
     public bool showPlayerFlags = true;

@@ -59,6 +59,16 @@ public static class PresetsSection
 
     private static string Plural(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
 
+    // Team-scoped preset fields are stored in the Blue/Red look slots. Follow mode
+    // relabels those slots for the player without changing the preset file.
+    private static string SideBucketLabel(PresetTeam team)
+    {
+        bool follow = TeamLooks.FollowMySide;
+        if (team == PresetTeam.Blue) return follow ? "My team" : "Blue team";
+        if (team == PresetTeam.Red) return follow ? "Opponent" : "Red team";
+        return "Global";
+    }
+
     // ───────────────────────── list view ─────────────────────────
 
     private static void RenderList()
@@ -266,7 +276,7 @@ public static class PresetsSection
             string.IsNullOrEmpty(preset.SourceLabel) ? "Local" : preset.SourceLabel,
             Plural(preset.FieldIds.Count(), "setting"),
         };
-        if (preset.IsTeamScoped) meta.Add($"team preset ({preset.TeamScoped})");
+        if (preset.IsTeamScoped) meta.Add($"team preset ({SideBucketLabel(preset.TeamScoped == "blue" ? PresetTeam.Blue : PresetTeam.Red)})");
         var missing = PresetStore.GetMissingDependencies(preset);
         var metaLabel = UITools.CreateConfigurationLabel(string.Join("  •  ", meta));
         metaLabel.style.fontSize = 12;
@@ -349,7 +359,7 @@ public static class PresetsSection
 
             if (bucket != PresetTeam.None)
             {
-                var b = UITools.CreateConfigurationLabel(bucket == PresetTeam.Blue ? "Blue-team settings" : "Red-team settings");
+                var b = UITools.CreateConfigurationLabel($"{SideBucketLabel(bucket)} settings");
                 b.style.unityFontStyleAndWeight = FontStyle.Bold;
                 b.style.marginTop = 6;
                 _root.Add(b);
@@ -384,8 +394,8 @@ public static class PresetsSection
         {
             btnRow.Add(UITools.CreateConfigurationLabel("Apply to:"));
             var spacer = new VisualElement(); spacer.style.width = 8; btnRow.Add(spacer);
-            btnRow.Add(MakeApplyButton("Blue team", preset, PresetTeam.Blue, DefaultBlueTeamColor));
-            btnRow.Add(MakeApplyButton("Red team", preset, PresetTeam.Red, DefaultRedTeamColor));
+            btnRow.Add(MakeApplyButton(SideBucketLabel(PresetTeam.Blue), preset, PresetTeam.Blue, DefaultBlueTeamColor));
+            btnRow.Add(MakeApplyButton(SideBucketLabel(PresetTeam.Red), preset, PresetTeam.Red, DefaultRedTeamColor));
         }
         else
         {
@@ -479,8 +489,8 @@ public static class PresetsSection
         quick.style.flexDirection = FlexDirection.Row;
         quick.style.flexWrap = Wrap.Wrap;
         quick.style.marginBottom = 10;
-        quick.Add(QuickFill("Blue Team", toggles, f => f.Team == PresetTeam.Blue, true));
-        quick.Add(QuickFill("Red Team", toggles, f => f.Team == PresetTeam.Red, true));
+        quick.Add(QuickFill(SideBucketLabel(PresetTeam.Blue), toggles, f => f.Team == PresetTeam.Blue, true));
+        quick.Add(QuickFill(SideBucketLabel(PresetTeam.Red), toggles, f => f.Team == PresetTeam.Red, true));
         quick.Add(QuickFill("All Global", toggles, f => f.Team == PresetTeam.None, true));
         quick.Add(QuickFill("Everything", toggles, _ => true, true));
         quick.Add(QuickFill("Clear", toggles, _ => true, false));
@@ -490,8 +500,8 @@ public static class PresetsSection
         _children.Clear();
         _parent.Clear();
         _partial.Clear();
-        BuildBucket("Blue Team", PresetTeam.Blue, toggles);
-        BuildBucket("Red Team", PresetTeam.Red, toggles);
+        BuildBucket(SideBucketLabel(PresetTeam.Blue), PresetTeam.Blue, toggles);
+        BuildBucket(SideBucketLabel(PresetTeam.Red), PresetTeam.Red, toggles);
         BuildBucket("Global", PresetTeam.None, toggles);
 
         // save / cancel

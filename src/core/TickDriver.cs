@@ -52,5 +52,7 @@ public sealed class TickDriver : MonoBehaviour
 
         // Drive the key-rebind capture (settings UI) when armed.
         try { KeyRebinder.Tick(); } catch { }
+
+        try { ToasterReskinLoader.TeamLooks.Tick(); } catch { }
     }
 }
