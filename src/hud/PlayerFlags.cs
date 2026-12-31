@@ -10,8 +10,11 @@
 //
 // Chat: UIChat.UpdateChatMessageRow postfix. The flag goes on the row
 // container (not the inner Label) so mods that swap the Label out for a flex
-// row (LiveGradient) don't drop it. The row gets extra left padding and the
-// flag is absolutely positioned on the first line; wrapped lines hang-indent.
+// row (LiveGradient) don't drop it. The flag is absolutely positioned on the
+// first line, over an invisible gap (<space=NNpx>) at the start of the text, so
+// wrapped lines run underneath it. The row's own layout isn't touched. If another
+// mod drops the gap from the text, the row gets left padding instead, and wrapped
+// lines indent.
 // Players who already left keep their flag through a steamId -> flagId cache.
 //
 // Scoreboard: UIScoreboard.Render postfix walks the TableRows<Player> rows and
@@ -24,6 +27,8 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -182,7 +187,47 @@ internal static class PlayerFlags
 
     private const float ChatFlagGap = 4f;
 
-    private static void ApplyToChatRow(ChatMessage chatMessage, UIChatMessage uiChatMessage)
+    // The gaps at the very start of a line: ours, and Companion's for its match star.
+    private static readonly Regex _leadingGaps = new Regex(@"^(?:<space=(\d+)px>)+", RegexOptions.Compiled);
+
+    // The gap tag each message's text carries while its flag sits in one.
+    private static ConditionalWeakTable<ChatMessage, string> _gapTags =
+        new ConditionalWeakTable<ChatMessage, string>();
+
+    private static bool HasGap(string text, string tag) =>
+        _leadingGaps.Match(text ?? "").Value.Contains(tag);
+
+    // Gives the message's text this gap (null: none) in place of the one it had, and says
+    // whether the text has it now. Only a repaint adds a missing gap: if another mod took it
+    // out since, putting it straight back could go back and forth forever.
+    private static bool SetGap(ChatMessage chatMessage, Label label, string tag, bool repaint)
+    {
+        _gapTags.TryGetValue(chatMessage, out string old);
+        bool hadOld = old != null && HasGap(label.text, old);
+        if (old != tag)
+        {
+            _gapTags.Remove(chatMessage);
+            if (tag != null) _gapTags.Add(chatMessage, tag);
+            if (hadOld)
+                label.text = label.text.Remove(label.text.IndexOf(old, StringComparison.Ordinal), old.Length);
+        }
+        if (tag == null) return false;
+        if (HasGap(label.text, tag)) return true;
+        if (!repaint && !hadOld) return false;
+        label.text = tag + label.text;
+        return true;
+    }
+
+    // Width of the gaps at the start of the text that aren't ours.
+    private static float OtherGaps(string text, float ownGap)
+    {
+        float total = -ownGap;
+        foreach (Capture gap in _leadingGaps.Match(text).Groups[1].Captures)
+            total += int.Parse(gap.Value);
+        return total;
+    }
+
+    private static void ApplyToChatRow(ChatMessage chatMessage, UIChatMessage uiChatMessage, bool repaint)
     {
         var row = uiChatMessage?.VisualElement;
         if (row == null) return;
@@ -190,16 +235,17 @@ internal static class PlayerFlags
         string steamId = chatMessage?.SteamID?.ToString();
         bool show = Enabled && chatMessage != null && !chatMessage.IsSystem && !string.IsNullOrEmpty(steamId);
         Texture2D tex = show ? GetFlagFor(steamId) : null;
+        var label = row as Label ?? row.Q<Label>();
 
         // No flag: chat shows nothing and the line keeps its normal indent.
         if (!show || tex == null)
         {
             HideFlagElement(row);
             RestoreRowPadding(row);
+            if (label != null && chatMessage != null) SetGap(chatMessage, label, null, repaint);
             return;
         }
 
-        var label = row as Label ?? row.Q<Label>();
         float fontSize = label != null ? label.resolvedStyle.fontSize : 0f;
         float labelPadLeft = label != null ? label.resolvedStyle.paddingLeft : 0f;
         float labelPadTop = label != null ? label.resolvedStyle.paddingTop : 0f;
@@ -209,12 +255,12 @@ internal static class PlayerFlags
 
         // Two layouts:
         //   * In-flow: another mod turned the label's parent into a horizontal
-        //     row (TRC puts its match star before the label, LiveGradient splits
-        //     the label into [tag, rest]). The flag joins that row directly
-        //     before the label, so anything those mods put first stays left
-        //     of the flag.
-        //   * Absolute: vanilla column row. The row gets left padding and the
-        //     flag sits in it on the first text line.
+        //     row (LiveGradient splits the label into [tag, rest], and Companion
+        //     3.0 put its match star before the label). The flag joins that row
+        //     directly before the label, so anything those mods put first stays
+        //     left of the flag.
+        //   * Absolute: vanilla column row. The flag sits over a gap at the start
+        //     of the text, or in left padding on the row if the gap is gone.
         var container = label?.parent;
         bool inFlow = label != null && container != null && container != row.parent
             && (container.style.flexDirection.value == FlexDirection.Row
@@ -242,6 +288,7 @@ internal static class PlayerFlags
         if (inFlow)
         {
             RestoreRowPadding(row);
+            SetGap(chatMessage, label, null, repaint);
             el.style.position = Position.Relative;
             el.style.left = StyleKeyword.Null;
             el.style.top = StyleKeyword.Null;
@@ -253,19 +300,29 @@ internal static class PlayerFlags
         }
         else
         {
-            if (!_paddedRows.Contains(row))
-                _paddedRows.Add(row, row.style.paddingLeft);
-            row.style.paddingLeft = width + ChatFlagGap;
+            float gap = width + ChatFlagGap;
+            float left = labelPadLeft;
+            if (label != null && SetGap(chatMessage, label, $"<space={gap:0}px>", repaint))
+            {
+                RestoreRowPadding(row);
+                // Where the text starts, wherever another mod has put the label.
+                float labelLeft = label.ChangeCoordinatesTo(row, label.contentRect.position).x;
+                if (!float.IsNaN(labelLeft)) left = labelLeft;
+                left += OtherGaps(label.text, gap);
+            }
+            else
+            {
+                if (!_paddedRows.Contains(row))
+                    _paddedRows.Add(row, row.style.paddingLeft);
+                row.style.paddingLeft = gap;
+            }
 
-            // The Label's own left padding sits inside the row, so the flag
-            // goes at the row's left edge plus that padding to line up with
-            // where the text used to start.
             el.style.position = Position.Absolute;
             el.style.alignSelf = StyleKeyword.Null;
             el.style.marginTop = StyleKeyword.Null;
             el.style.marginLeft = StyleKeyword.Null;
             el.style.marginRight = StyleKeyword.Null;
-            el.style.left = labelPadLeft;
+            el.style.left = left;
             el.style.top = top;
         }
 
@@ -278,11 +335,13 @@ internal static class PlayerFlags
             if (label.userData is FlagLayoutHook)
             {
                 int generation = _generation;
-                label.RegisterCallback<GeometryChangedEvent>(_ =>
+                void Reapply()
                 {
                     if (generation != _generation || !Enabled) return;
-                    ApplyToChatRow(chatMessage, uiChatMessage);
-                });
+                    ApplyToChatRow(chatMessage, uiChatMessage, repaint: false);
+                }
+                label.RegisterCallback<GeometryChangedEvent>(_ => Reapply());
+                label.RegisterCallback<ChangeEvent<string>>(_ => Reapply());
             }
         }
     }
@@ -297,13 +356,27 @@ internal static class PlayerFlags
     private sealed class FlagLayoutHook { }
 
     [HarmonyPatch(typeof(UIChat), "UpdateChatMessageRow")]
-    [HarmonyPriority(Priority.Last)]
     internal static class UIChat_UpdateChatMessageRow_Postfix
     {
+        // On the method: Harmony drops a priority set on the class.
+        [HarmonyPriority(Priority.Last)]
         private static void Postfix(ChatMessage chatMessage, UIChatMessage uiChatMessage)
         {
-            try { ApplyToChatRow(chatMessage, uiChatMessage); }
+            try { ApplyToChatRow(chatMessage, uiChatMessage, repaint: true); }
             catch (Exception e) { Plugin.LogWarning("[PlayerFlags] chat row failed: " + e.Message); }
+        }
+    }
+
+    // The game rewrites every line on each repaint. Putting the gap in with the prefix, after
+    // every other mod's changes to it, keeps that text the same, so lines aren't laid out again.
+    [HarmonyPatch(typeof(UIChat), "GetChatMessagePrefix")]
+    internal static class UIChat_GetChatMessagePrefix_Postfix
+    {
+        [HarmonyPriority(Priority.Last)]
+        private static void Postfix(ChatMessage chatMessage, ref string __result)
+        {
+            if (chatMessage != null && _gapTags.TryGetValue(chatMessage, out string tag))
+                __result = tag + __result;
         }
     }
 
@@ -399,6 +472,8 @@ internal static class PlayerFlags
                 var row = message?.VisualElement;
                 if (row == null) continue;
                 RestoreRowPadding(row);
+                if (message.ChatMessage != null && row.Q<Label>() is Label text)
+                    SetGap(message.ChatMessage, text, null, repaint: false);
                 foreach (var label in row.Query<Label>().ToList())
                 {
                     if (label.userData is FlagLayoutHook) label.userData = null;
@@ -416,6 +491,7 @@ internal static class PlayerFlags
         catch (Exception e) { Plugin.LogWarning("[PlayerFlags] scoreboard teardown failed: " + e.Message); }
 
         _paddedRows = new ConditionalWeakTableBox();
+        _gapTags = new ConditionalWeakTable<ChatMessage, string>();
         _scoreboardHooks = new System.Runtime.CompilerServices.ConditionalWeakTable<Label, Player>();
         _lastKnownFlag.Clear();
         _textures = null;
