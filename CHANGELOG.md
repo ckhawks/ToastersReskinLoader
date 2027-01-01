@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.0
 
 ### Added
 - **Four new hats, two back items and two stick items:** Top Hat, Trader's Hat, Umbrella Hat, Propeller Hat, Shark Fin, Wet Floor Sign, Donuts and Fairy Lights. The propeller spins, and the fairy lights glow.
