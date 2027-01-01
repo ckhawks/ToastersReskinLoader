@@ -40,6 +40,7 @@ public static class AppearanceAPI
     // By caching the ticket we only trigger that once.
     private static string cachedTicket;
     private static bool ticketRequested;
+    private static HAuthTicket requestedHandle = HAuthTicket.Invalid;
     private static Callback<GetTicketForWebApiResponse_t> ticketCallback;
 
     // Shared with UsageAnalyticsAPI so it can ride this class's single Steam ticket +
@@ -286,13 +287,16 @@ public static class AppearanceAPI
 
         ticketRequested = true;
         Plugin.LogDebug("[AppearanceAPI] Requesting Steam ticket...");
-        SteamUser.GetAuthTicketForWebApi("puckstats");
+        requestedHandle = SteamUser.GetAuthTicketForWebApi("puckstats");
     }
 
     private static void OnGetTicketForWebApiResponse(GetTicketForWebApiResponse_t response)
     {
-        // Only process if we're the ones who requested it
+        // Every ticket response lands here, including the game's own login ticket.
+        // Take only the one we asked for.
         if (cachedTicket != null) return;
+        if (requestedHandle == HAuthTicket.Invalid || response.m_hAuthTicket != requestedHandle) return;
+        if (response.m_eResult != EResult.k_EResultOK) return;
 
         string ticket = BitConverter.ToString(response.m_rgubTicket, 0, (int)response.m_cubTicket)
             .Replace("-", string.Empty);
@@ -918,6 +922,9 @@ public static class AppearanceAPI
 
     /// <summary>Returns true if the local player owns the given hat.</summary>
     public static bool IsHatUnlocked(int hatId) => hatId == 0 || (UnlockedHatIds.Contains(hatId) && !HatSwapper.IsHidden(hatId));
+
+    /// <summary>Asks PuckStats again what the local player owns. Toaster's Rink Companion calls this by name when a hat was earned.</summary>
+    public static void RefreshUnlocks() => FetchLocalPlayerUnlocks();
 
     private static void FetchLocalPlayerUnlocks()
     {
