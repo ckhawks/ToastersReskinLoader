@@ -30,7 +30,9 @@ namespace ToasterReskinLoader.swappers
         private const float FBX_Y_OFFSET = 3.7f;     // for FBX hats
         private const float DEFAULT_FBX_SCALE = 100f;
         private const float BIG_HEAD_SCALE = 2f;
+        private const float GLOW = 1.5f;
         private const ulong LOCKER_ROOM_KEY = 0;
+        private const string PROPELLER = "Propeller"; // a part with this name turns (HatPropeller)
 
         public struct HatDefinition
         {
@@ -71,6 +73,14 @@ namespace ToasterReskinLoader.swappers
             new HatDefinition { Id = DUNCE_CAP_ID, Name = "Dunce Cap", AssetPath = ASSET_PREFIX + "dunce_cap.fbx", Hidden = true, YOffset = 3.5f },
             new HatDefinition { Id = 19, Name = "Santa Hat",      AssetPath = ASSET_PREFIX + "santa_hat_floppy.fbx", YOffset = 3.1f },
             new HatDefinition { Id = 20, Name = "Santa Beard",    AssetPath = ASSET_PREFIX + "santa_beard_full.fbx", ZOffset = -0.09f },
+            new HatDefinition { Id = 21, Name = "Top Hat",        AssetPath = ASSET_PREFIX + "top_hat.fbx", Scale = 120f, YOffset = 3.1f },
+            new HatDefinition { Id = 22, Name = "Trader's Hat",   AssetPath = ASSET_PREFIX + "trader_felt.fbx", Scale = 120f, YOffset = 3.1f },
+            new HatDefinition { Id = 23, Name = "Umbrella Hat",   AssetPath = ASSET_PREFIX + "trader_umbrella.fbx", Scale = 120f, YOffset = 3.1f },
+            new HatDefinition { Id = 24, Name = "Propeller Hat",  AssetPath = ASSET_PREFIX + "propeller_hat.fbx", Scale = 120f, YOffset = 3.1f },
+            new HatDefinition { Id = 25, Name = "Shark Fin",      AssetPath = ASSET_PREFIX + "shark_fin.fbx", AttachToTorso = true, Scale = 100f, YOffset = 0.5f },
+            new HatDefinition { Id = 26, Name = "Wet Floor Sign", AssetPath = ASSET_PREFIX + "wet_floor_sign.fbx", AttachToTorso = true, Scale = 100f, YOffset = 0.5f },
+            new HatDefinition { Id = 27, Name = "Donuts",         AssetPath = ASSET_PREFIX + "donuts.fbx", AttachToStick = true, Scale = 100f, YOffset = 0f },
+            new HatDefinition { Id = 28, Name = "Fairy Lights",   AssetPath = ASSET_PREFIX + "fairy_lights.fbx", AttachToStick = true, Scale = 100f, YOffset = 0f },
         };
 
         public static void Initialize()
@@ -354,6 +364,8 @@ namespace ToasterReskinLoader.swappers
             Plugin.LogDebug($"[Hats] Spawned '{def.Name}' at parent={parent.name} lossyScale={parent.lossyScale} localScale={hat.transform.localScale} pos={hat.transform.localPosition}");
 
             FixMaterials(hat, parent, def.Emissive);
+            foreach (var part in hat.GetComponentsInChildren<Transform>(true))
+                if (part.name == PROPELLER) part.gameObject.AddComponent<HatPropeller>();
 
             return hat;
         }
@@ -386,6 +398,8 @@ namespace ToasterReskinLoader.swappers
 
                     Texture mainTex = mats[i].mainTexture;
                     Color color = mats[i].color;
+                    // Items on the shared TRL_Items material say what glows with a picture.
+                    Texture glow = mats[i].HasProperty("_EmissionMap") ? mats[i].GetTexture("_EmissionMap") : null;
 
                     mats[i].shader = cachedUrpLitShader;
 
@@ -407,6 +421,12 @@ namespace ToasterReskinLoader.swappers
                         if (mats[i].HasProperty("_EmissionMap"))
                             mats[i].SetTexture("_EmissionMap", null);
                         mats[i].globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                    }
+                    else if (glow != null)
+                    {
+                        mats[i].EnableKeyword("_EMISSION");
+                        mats[i].SetTexture("_EmissionMap", glow);
+                        mats[i].SetColor("_EmissionColor", Color.white * GLOW);
                     }
                 }
                 r.materials = mats;
