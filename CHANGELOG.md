@@ -4,6 +4,7 @@
 
 ### Added
 - **Four new hats, two back items and two stick items:** Top Hat, Trader's Hat, Umbrella Hat, Propeller Hat, Shark Fin, Wet Floor Sign, Donuts and Fairy Lights. The propeller spins, and the fairy lights glow.
+- **Community survey:** while the PuckStats community survey is open, a small card beside the main menu asks if you want to take it. It shows at most three times, three days apart, and No Thanks turns it off for that survey.
 
 ## 2.7.2
 

@@ -142,6 +142,7 @@ public class Plugin : IPuckPlugin
                 SafeInit("OfficialServerBadges", ToasterReskinLoader.serverbrowser.OfficialServerBadges.Initialize);
                 SafeInit("UiTextShadow", ToasterReskinLoader.hud.UiTextShadow.Initialize);
                 SafeInit("Emotes", ToasterReskinLoader.emotes.EmoteRuntime.Setup);
+                SafeInit("SurveyPrompt", ToasterReskinLoader.survey.SurveyPrompt.Initialize);
                 core.TickDriver.Bootstrap();
 
                 // Apply the persisted color grade (counteracts the B1153+ gray/
@@ -242,6 +243,7 @@ public class Plugin : IPuckPlugin
             SafeTeardown("Emotes", ToasterReskinLoader.emotes.EmoteRuntime.Teardown);
 
             // UI and HUD.
+            SafeTeardown("SurveyPrompt", ToasterReskinLoader.survey.SurveyPrompt.Teardown);
             SafeTeardown("ModMenuEnhancer", ModMenuEnhancer.Teardown);
             SafeTeardown("ReskinManagerMenuAccessButtons", ReskinManagerMenuAccessButtons.Teardown);
             SafeTeardown("ReskinManagerMenu", ReskinManagerMenu.Teardown);

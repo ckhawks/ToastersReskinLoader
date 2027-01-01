@@ -29,6 +29,7 @@
   <!-- The Reskin Manager's stylesheet, fonts and icons. Rebuild with tools/ui-assets/build.ps1. -->
   <ItemGroup>
     <EmbeddedResource Include="tools\ui-assets\trlui.bundle" LogicalName="trlui.bundle" />
+    <EmbeddedResource Include="src\survey\toaster.png" LogicalName="toaster.png" />
   </ItemGroup>
 
   <ItemGroup>

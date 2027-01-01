@@ -158,13 +158,7 @@ public static class AppearanceAPI
 
         if (payload == null) yield break;
 
-        // Wait for cached ticket if it hasn't arrived yet (max 10 seconds)
-        float elapsed = 0f;
-        while (cachedTicket == null && elapsed < 10f)
-        {
-            elapsed += Time.deltaTime;
-            yield return null;
-        }
+        yield return WaitForTicket();
 
         if (cachedTicket == null)
         {
@@ -288,6 +282,17 @@ public static class AppearanceAPI
         ticketRequested = true;
         Plugin.LogDebug("[AppearanceAPI] Requesting Steam ticket...");
         requestedHandle = SteamUser.GetAuthTicketForWebApi("puckstats");
+    }
+
+    // Waits up to 10 seconds for the ticket. CachedTicket is still null afterwards if it never came.
+    internal static IEnumerator WaitForTicket()
+    {
+        float elapsed = 0f;
+        while (cachedTicket == null && elapsed < 10f)
+        {
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
     }
 
     private static void OnGetTicketForWebApiResponse(GetTicketForWebApiResponse_t response)

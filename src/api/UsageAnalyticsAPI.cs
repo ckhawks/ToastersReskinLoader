@@ -118,7 +118,7 @@ public static class UsageAnalyticsAPI
     {
         if (!AnyEnabled()) yield break;
 
-        yield return WaitForTicket();
+        yield return AppearanceAPI.WaitForTicket();
         if (Ticket == null)
         {
             Plugin.LogDebug("[UsageAnalytics] Skipping: no Steam ticket");
@@ -129,17 +129,6 @@ public static class UsageAnalyticsAPI
             yield return PostReskinEquips();
         if (Plugin.modSettings.ShareSettingsAnalytics)
             yield return PostSettingsSnapshot();
-    }
-
-    // Wait up to 10s for AppearanceAPI to cache the shared Steam ticket.
-    private static IEnumerator WaitForTicket()
-    {
-        float elapsed = 0f;
-        while (Ticket == null && elapsed < 10f)
-        {
-            elapsed += Time.deltaTime;
-            yield return null;
-        }
     }
 
     private static IEnumerator PostReskinEquips()
@@ -172,7 +161,7 @@ public static class UsageAnalyticsAPI
 
     private static IEnumerator PurgeCoroutine(string url)
     {
-        yield return WaitForTicket();
+        yield return AppearanceAPI.WaitForTicket();
         if (Ticket == null) yield break;
         yield return Post(url, new ShareOffPayload { ticket = Ticket, share = false },
             "Analytics data purged", "Analytics opt-out");

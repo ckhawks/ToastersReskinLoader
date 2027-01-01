@@ -32,6 +32,9 @@ public sealed class StartupLoader : MonoBehaviour
 
     private static StartupLoader _instance;
 
+    /// True until the textures are loaded and the loading overlay is gone.
+    public static bool IsRunning => _instance != null;
+
     private VisualElement _overlay;
     private VisualElement _progressFill;
     private Label _progressLabel;
