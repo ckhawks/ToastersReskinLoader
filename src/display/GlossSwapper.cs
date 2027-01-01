@@ -296,7 +296,7 @@ public static class GlossSwapper
             : st.usage;
         if (r.reflectionProbeUsage != target)
         {
-            ToasterReskinLoader.Plugin.Log(
+            ToasterReskinLoader.Plugin.LogDebug(
                 $"[GlossProbe] {cat} '{r.gameObject.name}' {r.reflectionProbeUsage} -> {target} (orig={st.usage})");
             r.reflectionProbeUsage = target;
         }

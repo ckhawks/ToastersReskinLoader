@@ -40,8 +40,7 @@ public static class SkatersSection
 
         // BLUE TEAM
         Label blueTeamTitle = new Label("Blue");
-        blueTeamTitle.style.fontSize = 24;
-        blueTeamTitle.style.color = Color.white;
+        blueTeamTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(blueTeamTitle);
 
         UITools.AddReskinDropdownRow(contentScrollViewContent, "Skater Torso", jerseyTorsos,
@@ -114,8 +113,7 @@ public static class SkatersSection
 
         // RED TEAM
         Label redTeamTitle = new Label("Red");
-        redTeamTitle.style.fontSize = 24;
-        redTeamTitle.style.color = Color.white;
+        redTeamTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(redTeamTitle);
         
         UITools.AddReskinDropdownRow(contentScrollViewContent, "Skater Torso", jerseyTorsos,

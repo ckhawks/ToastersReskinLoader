@@ -142,10 +142,8 @@ public static class ReskinManagerMenu
         rootContainer.style.top = 0;
         rootContainer.style.right = 0;
         rootContainer.style.bottom = 0;
-        rootContainer.style.flexDirection = FlexDirection.Row;
-        rootContainer.style.alignItems = Align.Center;
-        rootContainer.style.justifyContent = Justify.FlexStart;
         rootContainer.pickingMode = PickingMode.Ignore;
+        MenuTheme.Apply(rootContainer);
         uiRoot.Add(rootContainer);
 
         if (IsOpen)
@@ -256,53 +254,14 @@ public static class ReskinManagerMenu
     // Builds the menu into rootContainer (created by AttachTo).
     public static void Create()
     {
-        mainContainer = new VisualElement();
-        mainContainer.style.backgroundColor = new StyleColor(new Color(0.196f, 0.196f,0.196f, 1));
-        mainContainer.style.marginLeft = new StyleLength(new Length(40));
-        mainContainer.style.maxWidth = new StyleLength(new Length(45, LengthUnit.Percent));
-        mainContainer.style.minWidth = new StyleLength(new Length(45, LengthUnit.Percent));
-        mainContainer.style.maxHeight = new StyleLength(new Length(75, LengthUnit.Percent));
-        mainContainer.style.minHeight = new StyleLength(new Length(75, LengthUnit.Percent));
+        mainContainer = MenuTheme.CreateElement("trl-window");
         mainContainer.pickingMode = PickingMode.Position;
-        
-        VisualElement titleContainer = new VisualElement();
-        titleContainer.style.flexDirection = FlexDirection.Row;
-        titleContainer.style.justifyContent = Justify.SpaceBetween;
-        titleContainer.style.alignItems = Align.Center;
-        titleContainer.style.minHeight = 74;
-        titleContainer.style.maxHeight = 74;
-        titleContainer.style.height = 74;
-        titleContainer.style.paddingLeft = 10;
-        titleContainer.style.paddingTop = 10;
-        titleContainer.style.paddingRight = 10;
-        titleContainer.style.paddingBottom = 10;
-        titleContainer.style.backgroundColor = new StyleColor(new Color(0.14f, 0.14f, 0.14f));
-        
-        // Title + version grouped in their own row so the container's SpaceBetween keeps
-        // them together on the left (otherwise the version floats to the center).
-        VisualElement titleGroup = new VisualElement();
-        titleGroup.style.flexDirection = FlexDirection.Row;
-        titleGroup.style.alignItems = Align.FlexEnd;
-        titleContainer.Add(titleGroup);
-        Label title = new Label("Reskin Manager");
-        title.style.fontSize = 30;
-        title.style.color = Color.white;
-        titleGroup.Add(title);
-        // Version shown alongside the title (also surfaced in the About section).
-        Label versionLabel = new Label($"v{Plugin.MOD_VERSION}");
-        versionLabel.style.fontSize = 14;
-        versionLabel.style.color = Color.white;
-        versionLabel.style.opacity = 0.5f;
-        versionLabel.style.marginLeft = 8;
-        versionLabel.style.marginBottom = 5;
-        titleGroup.Add(versionLabel);
+
+        VisualElement titleContainer = MenuTheme.CreateElement("trl-header",
+            MenuTheme.CreateTitle("Reskin Manager", $"Version {Plugin.MOD_VERSION}"));
         Button reloadButton = new Button();
         reloadButton.text = "Reload";
-        reloadButton.style.backgroundColor = new StyleColor(new Color(0.25f, 0.25f, 0.25f));
-        reloadButton.style.paddingLeft = 8;
-        reloadButton.style.paddingTop = 8;
-        reloadButton.style.paddingRight = 8;
-        reloadButton.style.paddingBottom = 8;
+        reloadButton.tooltip = "Reads your packs and textures again";
         UITools.AddHoverEffectsForButton(reloadButton);
         reloadButton.RegisterCallback<ClickEvent>(new EventCallback<ClickEvent>(ReloadButtonClickHandler));
         void ReloadButtonClickHandler(ClickEvent evt)
@@ -335,13 +294,11 @@ public static class ReskinManagerMenu
                     Plugin.Log($"Reload complete!");
                     reloadButton.text = "Reloaded!";
                     reloadButton.SetEnabled(false);
-                    reloadButton.style.backgroundColor = new StyleColor(new Color(0.25f, 0.25f, 0.25f, 0.5f));
 
                     void postreload()
                     {
                         reloadButton.text = "Reload";
                         reloadButton.SetEnabled(true);
-                        reloadButton.style.backgroundColor = new StyleColor(new Color(0.25f, 0.25f, 0.25f));
                     }
                     
                     contentScrollViewContent.schedule.Execute(postreload).ExecuteLater(2000);
@@ -355,33 +312,18 @@ public static class ReskinManagerMenu
                 reloadButton.text = "Reload Error";
             }
         }
-        // Save indicator + Reload grouped on the right, so SpaceBetween keeps the indicator
-        // immediately left of the button instead of floating it to the center.
-        VisualElement reloadGroup = new VisualElement();
-        reloadGroup.style.flexDirection = FlexDirection.Row;
-        reloadGroup.style.alignItems = Align.Center;
-        reloadGroup.Add(BuildSaveIndicator());
-        reloadGroup.Add(reloadButton);
-        titleContainer.Add(reloadGroup);
+        Button closeButton = new Button { tooltip = "Close" };
+        closeButton.AddToClassList("trl-close");
+        closeButton.Add(MenuTheme.CreateIcon("close"));
+        closeButton.RegisterCallback<ClickEvent>(_ => Hide());
+
+        titleContainer.Add(MenuTheme.CreateElement("trl-header__actions", BuildSaveIndicator(), reloadButton, closeButton));
         mainContainer.Add(titleContainer);
         
-        VisualElement pageContainer = new VisualElement();
-        pageContainer.style.flexDirection = FlexDirection.Row;
-        pageContainer.style.maxWidth = new StyleLength(new Length(100, LengthUnit.Percent));
-        pageContainer.style.minWidth = new StyleLength(new Length(100, LengthUnit.Percent));
-        pageContainer.style.width = new StyleLength(new Length(100, LengthUnit.Percent));
-        pageContainer.style.flexGrow = 1; // Take all available space, pushing bottom row to the bottom
+        VisualElement pageContainer = MenuTheme.CreateElement("trl-body");
         mainContainer.Add(pageContainer);
 
-
-        VisualElement sidebarContainer = new VisualElement();
-        sidebarContainer.style.flexDirection = FlexDirection.Column;
-        sidebarContainer.style.minWidth = new StyleLength(new Length(30, LengthUnit.Percent));
-        sidebarContainer.style.maxWidth = new StyleLength(new Length(30, LengthUnit.Percent));
-        sidebarContainer.style.width = new StyleLength(new Length(30, LengthUnit.Percent));
-        sidebarContainer.style.maxHeight = new StyleLength(new Length(100, LengthUnit.Percent));
-        sidebarContainer.style.minHeight = new StyleLength(new Length(100, LengthUnit.Percent));
-        sidebarContainer.style.height = new StyleLength(new Length(100, LengthUnit.Percent));
+        VisualElement sidebarContainer = MenuTheme.CreateElement("trl-sidebar");
         pageContainer.Add(sidebarContainer);
         
         sidebarScrollView = new ScrollView(ScrollViewMode.Vertical);
@@ -397,7 +339,7 @@ public static class ReskinManagerMenu
         sidebarScrollView.contentViewport.style.paddingRight = 0;
         sidebarScrollView.contentViewport.style.marginRight = 0;
         sidebarScrollView.verticalScroller.style.marginLeft = 0;
-        sidebarScrollView.style.backgroundColor = new StyleColor(new Color(64f / 255f, 64f / 255f, 64f / 255f, 1));
+        sidebarScrollView.AddToClassList("trl-scroll");
         // Search box pinned above the scrolling page list; the list takes the rest.
         sidebarScrollView.style.flexGrow = 1;
         sidebarScrollView.style.flexShrink = 1;
@@ -405,67 +347,20 @@ public static class ReskinManagerMenu
         sidebarContainer.Add(sidebarScrollView);
         PopulateSidebar();
 
-        VisualElement contentContainer = new VisualElement();
-        contentContainer.style.flexDirection = FlexDirection.Column;
-        contentContainer.style.minHeight = new StyleLength(new Length(100, LengthUnit.Percent));
-        contentContainer.style.maxHeight = new StyleLength(new Length(100, LengthUnit.Percent));
-        contentContainer.style.height = new StyleLength(new Length(100, LengthUnit.Percent));
-        contentContainer.style.maxWidth = new StyleLength(new Length(70, LengthUnit.Percent));
-        contentContainer.style.minWidth = new StyleLength(new Length(70, LengthUnit.Percent));
-        contentContainer.style.width = new StyleLength(new Length(70, LengthUnit.Percent));
+        VisualElement contentContainer = MenuTheme.CreateElement("trl-content");
         pageContainer.Add(contentContainer);
         ScrollView contentScrollView = new ScrollView(ScrollViewMode.Vertical);
         contentScrollView.style.flexDirection = FlexDirection.Column;
         contentScrollView.style.maxWidth = new StyleLength(new Length(100, LengthUnit.Percent));
         contentScrollView.style.overflow = Overflow.Hidden;
         contentScrollView.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-        contentScrollViewContent = new VisualElement();
-        contentScrollViewContent.style.flexDirection = FlexDirection.Column;
-        contentScrollViewContent.style.paddingLeft = 16;
-        contentScrollViewContent.style.paddingTop = 16;
-        contentScrollViewContent.style.paddingRight = 16;
-        contentScrollViewContent.style.paddingBottom = 16;
+        contentScrollView.AddToClassList("trl-scroll");
+        contentScrollViewContent = MenuTheme.CreateElement("trl-page");
         contentScrollView.Add(contentScrollViewContent);
         contentContainer.Add(contentScrollView);
         CreateContentForSection(selectedSectionIndex);
         
-        VisualElement bottomRow = new VisualElement();
-        bottomRow.style.flexDirection = FlexDirection.Row;
-        bottomRow.style.justifyContent = Justify.FlexEnd;
-        bottomRow.style.minHeight = 74;
-        bottomRow.style.maxHeight = 74;
-        bottomRow.style.paddingLeft = 10;
-        bottomRow.style.paddingRight = 10;
-        bottomRow.style.paddingTop = 10;
-        bottomRow.style.paddingBottom = 10;
-        bottomRow.style.backgroundColor = new StyleColor(new Color(0.14f, 0.14f, 0.14f));
-        
-        Button closeButton = new Button();
-        closeButton.text = "CLOSE";
-        closeButton.style.backgroundColor = new StyleColor(new Color(0.25f, 0.25f, 0.25f));
-        closeButton.style.unityTextAlign = TextAnchor.MiddleLeft;
-        closeButton.style.width = 250;
-        closeButton.style.minWidth = 250;
-        closeButton.style.maxWidth = 250;
-        closeButton.style.height = 50;
-        closeButton.style.minHeight = 50;
-        closeButton.style.maxHeight = 50;
-        closeButton.style.paddingTop = 12;
-        closeButton.style.paddingBottom = 12;
-        closeButton.style.paddingLeft = 16;
-        closeButton.style.paddingRight = 16;
-        UITools.AddHoverEffectsForButton(closeButton);
-        closeButton.RegisterCallback<ClickEvent>(CloseButtonClickHandler);
-        
-        bottomRow.Add(closeButton);
-        mainContainer.Add(bottomRow);
         rootContainer.Add(mainContainer);
-        return;
-
-        static void CloseButtonClickHandler(ClickEvent evt)
-        {
-            Hide();
-        }
     }
 
     public static void CreateContentForSection(int sectionIndex)
@@ -475,9 +370,7 @@ public static class ReskinManagerMenu
         PuckPreview.Hide();
 
         contentScrollViewContent.Clear(); // discard existing content
-        Label contentSectionTitle = new Label(sections[sectionIndex]);
-        contentSectionTitle.style.fontSize = 30;
-        contentSectionTitle.style.color = Color.white;
+        Label contentSectionTitle = MenuTheme.CreateLabel("trl-page__title", sections[sectionIndex]);
         contentScrollViewContent.Add(contentSectionTitle);
 
         ChangingRoomHelper.ShowBaseFocus();
@@ -628,9 +521,7 @@ public static class ReskinManagerMenu
     private static VisualElement BuildSaveIndicator()
     {
         Label indicator = new Label();
-        indicator.style.fontSize = 16;
-        indicator.style.marginRight = 10;
-        indicator.style.unityTextAlign = TextAnchor.MiddleRight;
+        indicator.AddToClassList("trl-save-state");
 
         IVisualElementScheduledItem clearSaved = null;
 
@@ -678,23 +569,7 @@ public static class ReskinManagerMenu
 
     private static void ApplySidebarButtonStyle(Button button, bool selected)
     {
-        button.style.backgroundColor = new StyleColor(selected
-            ? new Color(0.7f, 0.7f, 0.7f)
-            : new Color(0.25f, 0.25f, 0.25f));
-        button.style.color = selected ? Color.black : Color.white;
-        // The right-aligned tag doesn't reliably inherit the button color, so set it
-        // explicitly here too (covers the selected/idle states; hover is handled inline).
-        ApplyTagColor(button, selected);
-    }
-
-    // Tints the optional right-aligned tag label: solid black when the row is
-    // hovered/selected, dimmed white otherwise so it reads as a quiet secondary tag.
-    private static void ApplyTagColor(Button button, bool active)
-    {
-        var tag = button.Q<Label>();
-        if (tag == null) return;
-        tag.style.color = active ? Color.black : Color.white;
-        tag.style.opacity = active ? 1f : 0.4f;
+        button.EnableInClassList("trl-side-item--selected", selected);
     }
 
     // (Re)builds the sidebar buttons from the static layout plus any externally registered
@@ -714,14 +589,13 @@ public static class ReskinManagerMenu
                     break;
 
                 case SidebarKind.Item:
-                    sidebarScrollView.Add(MakeSectionButton(entry.Label, 15));
+                    sidebarScrollView.Add(MakeSectionButton(entry.Label));
                     break;
 
                 case SidebarKind.Group:
-                    // Grouping now reads as a right-aligned tag on each row, so the buttons sit
-                    // flush (paddingLeft 15) like standalone items rather than indented under a heading.
+                    // Grouping reads as a right-aligned tag on each row.
                     foreach (var name in entry.Items)
-                        sidebarScrollView.Add(MakeSectionButton(name, 15, entry.Label));
+                        sidebarScrollView.Add(MakeSectionButton(name, entry.Label));
                     break;
             }
         }
@@ -733,7 +607,7 @@ public static class ReskinManagerMenu
         {
             sidebarScrollView.Add(MakeBucketDivider("Plugins"));
             foreach (var p in panels)
-                sidebarScrollView.Add(MakeSectionButton(p.Title, 15, p.Group));
+                sidebarScrollView.Add(MakeSectionButton(p.Title, p.Group));
         }
     }
 
@@ -747,79 +621,23 @@ public static class ReskinManagerMenu
 
     // `tag`, when set, renders a quiet right-aligned label inside the button (e.g. "LIBRARY"
     // on the Packs/Presets rows) so the sub-category reads per-row instead of as a heading.
-    private static Button MakeSectionButton(string name, int paddingLeft, string tag = null)
+    private static Button MakeSectionButton(string name, string tag = null)
     {
         var button = new Button { name = $"{name}SidebarButton", text = name };
-        button.style.width = new StyleLength(new Length(100, LengthUnit.Percent));
-        button.style.minWidth = new StyleLength(new Length(100, LengthUnit.Percent));
-        button.style.maxWidth = new StyleLength(new Length(100, LengthUnit.Percent));
-        button.style.minHeight = 50;
-        button.style.maxHeight = 50;
-        button.style.height = 50;
-        button.style.unityTextAlign = TextAnchor.MiddleLeft;
-        button.style.paddingLeft = paddingLeft;
+        button.AddToClassList("trl-side-item");
 
-        if (tag != null)
-        {
-            // Absolutely positioned so it doesn't disturb the button's own left-aligned text.
-            // Color/opacity are driven by ApplyTagColor so the tag goes solid black on
-            // hover/selection and stays a dimmed secondary tag otherwise.
-            var tagLabel = new Label(tag.ToUpperInvariant());
-            tagLabel.style.position = Position.Absolute;
-            tagLabel.style.right = 20;
-            tagLabel.style.top = 0;
-            tagLabel.style.bottom = 0;
-            tagLabel.style.unityTextAlign = TextAnchor.MiddleRight;
-            tagLabel.style.fontSize = 10;
-            tagLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            tagLabel.pickingMode = PickingMode.Ignore;
-            button.Add(tagLabel);
-        }
+        if (tag != null) button.Add(MenuTheme.CreateLabel("trl-side-item__tag", tag));
 
         ApplySidebarButtonStyle(button, name == sections[selectedSectionIndex]);
-
-        button.RegisterCallback<MouseEnterEvent>(_ =>
-        {
-            button.style.backgroundColor = Color.white;
-            button.style.color = Color.black;
-            ApplyTagColor(button, true);
-        });
-        button.RegisterCallback<MouseLeaveEvent>(_ =>
-            ApplySidebarButtonStyle(button, name == sections[selectedSectionIndex]));
         button.RegisterCallback<ClickEvent>(_ => UpdateToSectionByName(name));
 
         sectionButtons[name] = button;
         return button;
     }
 
-    // Bucket separator: a darker full-width band with a left-aligned uppercase label and a
-    // trailing line. Non-interactive — it visually splits the sidebar into its major groups
-    // (Reskins / Display & Game / More). Label sits flush with the button text edge.
     private static VisualElement MakeBucketDivider(string label)
     {
-        var row = new VisualElement();
-        row.style.flexDirection = FlexDirection.Row;
-        row.style.alignItems = Align.Center;
-        row.style.marginTop = 22;
-        row.style.paddingLeft = 15;
-        row.style.paddingRight = 12;
-        row.style.height = 35;
-        row.style.minHeight = 35;
-        row.style.maxHeight = 35;
-        row.style.backgroundColor = new StyleColor(new Color(0.14f, 0.14f, 0.14f));
-        row.pickingMode = PickingMode.Ignore;
-
-        var text = new Label(label.ToUpperInvariant());
-        text.style.fontSize = 13;
-        text.style.unityFontStyleAndWeight = FontStyle.Bold;
-        text.style.color = new Color(0.6f, 0.6f, 0.6f);
-        text.pickingMode = PickingMode.Ignore;
-        row.Add(text);
-
-        // Line dropped for now — the darker band carries the separation. (1px line rendered
-        // inconsistently, snapping to 2px on some dividers due to UIElements pixel rounding.)
-
-        return row;
+        return MenuTheme.CreateLabel("trl-side-heading", label);
     }
 
     // Escape: UINavigator offers the cancel to every view's HandleCancel before navigating
@@ -907,6 +725,11 @@ public class ReskinManagerMenuView : UIView
         base.Awake();
         // Frees the mouse (UIState.IsMouseRequired) while the menu is visible.
         InputCapture = UIInputCapture.WhileVisible;
+        // Going to another page of the main menu leaves this one.
+        Subscribe<UINavigationChanged>(_ =>
+        {
+            if (ReskinManagerMenu.IsOpen) ReskinManagerMenu.Hide();
+        });
     }
 
     protected override VisualElement ResolveView(VisualElement root)

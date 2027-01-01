@@ -204,14 +204,14 @@ namespace ToasterReskinLoader.swappers
             {
                 Color currentColor = cageRenderer.material.color;
                 Color newColor = ReskinProfileManager.currentProfile.blueGoalieCageColor;
-                Plugin.Log($"Changing blue cage color from {currentColor} to {newColor}");
+                Plugin.LogDebug($"Changing blue cage color from {currentColor} to {newColor}");
                 cageRenderer.material.color = newColor;
             }
             else // Red
             {
                 Color currentColor = cageRenderer.material.color;
                 Color newColor = ReskinProfileManager.currentProfile.redGoalieCageColor;
-                Plugin.Log($"Changing red cage color from {currentColor} to {newColor}");
+                Plugin.LogDebug($"Changing red cage color from {currentColor} to {newColor}");
                 cageRenderer.material.color = newColor;
             }
         }
