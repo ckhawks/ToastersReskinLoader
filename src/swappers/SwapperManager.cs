@@ -216,7 +216,13 @@ public static class SwapperManager
 
     public static void Setup()
     {
+        // A previous runtime disable left this set (statics survive it); clear it so
+        // deferred styling and scans run again.
+        RuntimeRevert.MarkActive();
+        // Guard against a double subscription if Setup runs twice without a Destroy.
+        global::UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
         global::UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+        EventManager.Unsubscribe<PlayerDespawned>(OnPlayerDespawned);
         EventManager.Subscribe<PlayerDespawned>(OnPlayerDespawned);
         PuckFXSwapper.Initialize();
         FullArenaSwapper.Initialize();
@@ -225,14 +231,113 @@ public static class SwapperManager
         TeamIndicatorSwapper.Refresh();
     }
 
+    /// <summary>
+    /// Runtime-disable teardown for the whole reskin system: removes everything TRL
+    /// spawned, puts every material / render setting / UI style it changed back to
+    /// vanilla, has the game re-apply its own player, stick and locker room
+    /// customizations, and resets the statics so OnEnable can run again.
+    ///
+    /// Must run AFTER harmony.UnpatchSelf(): the vanilla re-apply calls
+    /// (PlayerBody/Stick.ApplyCustomizations, LockerRoomPlayer/Stick.ApplySettings,
+    /// Scoreboard.TurnOn, HolidayDecoration.ShowFor, TapeRenderer.SetPattern) would
+    /// otherwise run straight back into TRL's postfixes/prefixes and re-skin everything.
+    /// Every step is isolated, and the whole thing is idempotent and safe when the
+    /// features were never initialized.
+    /// </summary>
     public static void Destroy()
     {
-        global::UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
-        EventManager.Unsubscribe<PlayerDespawned>(OnPlayerDespawned);
-        PuckFXSwapper.Cleanup();
-        HatSwapper.Cleanup();
-        GenderSwapper.Cleanup();
-        TeamIndicatorSwapper.Cleanup();
+        // Stop deferred work first: queued UI styling and debounced scans check this,
+        // and bumping the generation abandons an in-flight SetAllRoutine.
+        RuntimeRevert.MarkTornDown();
+        _applyGeneration++;
+
+        TeardownStep("scene hook", () => global::UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded);
+        TeardownStep("despawn hook", () => EventManager.Unsubscribe<PlayerDespawned>(OnPlayerDespawned));
+        TeardownStep("StartupLoader", core.StartupLoader.Teardown);
+        TeardownStep("PuckPreview", PuckPreview.Teardown);
+
+        // Spawned objects and TRL-owned assets.
+        TeardownStep("PuckFX", PuckFXSwapper.Teardown);
+        TeardownStep("Hats", HatSwapper.Cleanup);
+        TeardownStep("Gender", GenderSwapper.Cleanup);
+        TeardownStep("StickTape", StickTapeSwapper.Teardown);
+
+        // World state with its own restore logic. Skybox before arena: the arena
+        // teardown may switch a holiday sky back on, which captures the current sky.
+        TeardownStep("Skybox", SkyboxSwapper.Teardown);
+        TeardownStep("Arena", ArenaSwapper.Teardown);
+        TeardownStep("Gloss", GlossSwapper.Teardown);
+        TeardownStep("PlayerText", PlayerTextSwapper.Teardown);
+        TeardownStep("ArenaVisualsToggle", ToasterReskinLoader.display.ArenaVisualsToggle.Teardown);
+        TeardownStep("ColorGrade", ToasterReskinLoader.display.ColorGrade.Teardown);
+
+        // Every material, renderer toggle and scale recorded before TRL changed it.
+        TeardownStep("RevertAll", RuntimeRevert.RevertAll);
+
+        // Let the game repaint players, sticks and the locker room from its own data.
+        TeardownStep("player customizations", ReapplyVanillaPlayerCustomizations);
+        TeardownStep("ChangingRoom", ChangingRoomHelper.Teardown);
+
+        // UI styling.
+        TeardownStep("TeamColors", TeamColorSwapper.Teardown);
+        TeardownStep("Minimap", MinimapSwapper.Teardown);
+        TeardownStep("TeamIndicator", TeamIndicatorSwapper.Cleanup);
+
+        // Static caches, so a re-enable captures fresh originals.
+        TeardownStep("caches", () =>
+        {
+            JerseySwapper.Teardown();
+            GoalieEquipmentSwapper.Teardown();
+            GoalieHelmetSwapper.Teardown();
+            SkaterHelmetSwapper.Teardown();
+            ChangingRoomPatcher.Teardown();
+            IceSwapper.Teardown();
+            PuckSwapper.Teardown();
+            FullArenaSwapper.Teardown();
+            ReskinProfileManager.Teardown();
+        });
+
+        // Last: nothing above may still point at a reskin texture once it is destroyed.
+        TeardownStep("TextureCache", TextureManager.ClearTextureCache);
+
+        Plugin.Log("Reskin system torn down.");
+    }
+
+    private static void TeardownStep(string name, Action step)
+    {
+        try { step(); }
+        catch (Exception e) { Plugin.LogError($"[Teardown] step '{name}' failed: {e}"); }
+    }
+
+    // With TRL's patches removed, the game's own ApplyCustomizations restores the
+    // vanilla jersey (MaterialPropertyBlock), headgear, stick skin (a fresh material
+    // instance) and stick tape for every spawned player, replays included.
+    private static void ReapplyVanillaPlayerCustomizations()
+    {
+        foreach (Player player in PlayerRegistry.GetPlayers(true))
+        {
+            if (player == null) continue;
+
+            try
+            {
+                if (player.PlayerBody != null)
+                    player.PlayerBody.ApplyCustomizations();
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"[Teardown] PlayerBody.ApplyCustomizations failed: {e.Message}");
+            }
+
+            try
+            {
+                if (player.Stick != null)
+                    player.Stick.ApplyCustomizations();
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"[Teardown] Stick.ApplyCustomizations failed: {e.Message}");
+            }
+        }
     }
 
     // Unity's SceneManager.sceneLoaded is a plain multicast delegate: an exception
@@ -248,6 +353,8 @@ public static class SwapperManager
     private static void OnSceneLoadedCore(Scene scene)
     {
         Plugin.Log($"OnSceneLoaded: {scene.name}");
+        // Free revert snapshots of objects the previous scene took with it.
+        RuntimeRevert.PruneDestroyed();
         ToasterReskinLoader.display.ArenaVisualsToggle.InvalidateCache();
         ToasterReskinLoader.display.PatchMinimapRotation.ResetTracking();
         ToasterReskinLoader.hud.PatchPlayerUsernameColors.ResetTracking();

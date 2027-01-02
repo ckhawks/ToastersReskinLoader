@@ -92,6 +92,50 @@ internal static class OfficialServerBadges
         RequestFeed();
     }
 
+    // Bumped by Teardown. Feed / logo coroutines run on the shared
+    // AppearanceAPI runner (UIManager), which outlives the plugin, so instead
+    // of stopping them mid-request (which would skip the `using` disposal of
+    // their UnityWebRequest) each one captures the generation it started in
+    // and drops its result if the plugin was disabled meanwhile.
+    private static int _generation;
+
+    // Reverts this feature for Plugin.OnDisable: removes every community
+    // badge from the live browser, frees the downloaded logo textures and
+    // resets all statics so a later Initialize starts from scratch. Run AFTER
+    // harmony.UnpatchSelf so no UpdateServerRow postfix re-adds a badge.
+    // Idempotent and safe if Initialize never ran.
+    internal static void Teardown()
+    {
+        try { EventManager.Unsubscribe<ServerBrowserRefreshRequested>(OnServerBrowserRefreshRequested); }
+        catch { }
+        _initialized = false;
+        _generation++;
+
+        try
+        {
+            var browser = ServerBrowserSort.CurrentBrowser();
+            if (browser != null && browser.IsInitialized)
+            {
+                foreach (var kv in ServerBrowserSort.SnapshotRows(browser))
+                    BadgeOn(ServerBrowserSort.NameCell(kv.Value))?.RemoveFromHierarchy();
+            }
+        }
+        catch (Exception e) { Plugin.LogWarning("[OfficialBadges] teardown row cleanup failed: " + e.Message); }
+
+        foreach (var tex in _logos.Values)
+        {
+            try { if (tex != null) UnityEngine.Object.Destroy(tex); }
+            catch { }
+        }
+        _logos.Clear();
+        _logoFailedAt.Clear();
+        _logoPending.Clear();
+        _byServer = new Dictionary<string, Community>();
+        _lastFeedText = null;
+        _lastFetchAt = -999f;
+        _fetching = false;
+    }
+
     private static void OnServerBrowserRefreshRequested(ServerBrowserRefreshRequested _) => RequestFeed();
 
     // Called by the QoL toggle so the badges appear / vanish on an open
@@ -140,9 +184,13 @@ internal static class OfficialServerBadges
 
     private static IEnumerator FetchFeed()
     {
+        int generation = _generation;
         using var request = UnityWebRequest.Get(AppearanceAPI.BaseUrl + FeedPath);
         request.timeout = 10;
         yield return request.SendWebRequest();
+        // Disabled while the request was in flight: Teardown already reset
+        // _fetching, and a later Initialize may own it now.
+        if (generation != _generation) yield break;
         _fetching = false;
 
         if (request.result != UnityWebRequest.Result.Success)
@@ -312,6 +360,7 @@ internal static class OfficialServerBadges
 
     private static IEnumerator DownloadLogo(string path, string fallbackPath)
     {
+        int generation = _generation;
         byte[] bytes = null;
         long status = 0;
         using (var request = UnityWebRequest.Get(AppearanceAPI.BaseUrl + path))
@@ -333,6 +382,10 @@ internal static class OfficialServerBadges
             if (fallback.result == UnityWebRequest.Result.Success)
                 bytes = fallback.downloadHandler.data;
         }
+
+        // Disabled mid-download: Teardown cleared the pending callbacks, so
+        // decoding now would only leak a texture nothing owns.
+        if (generation != _generation) yield break;
 
         Texture2D tex = null;
         if (bytes != null)

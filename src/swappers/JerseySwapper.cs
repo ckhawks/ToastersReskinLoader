@@ -45,6 +45,17 @@ public static class JerseySwapper
         originalRedTorsoTextures.Clear();
     }
 
+    /// <summary>
+    /// Drops every cached vanilla jersey. The jerseys themselves are put back by the
+    /// game's own PlayerBody.ApplyCustomizations, which SwapperManager.Destroy re-runs.
+    /// </summary>
+    public static void Teardown()
+    {
+        ClearJerseyCache();
+        originalBlueGroin = null;
+        originalRedGroin = null;
+    }
+
     // A "real" jersey texture is anything other than null or Unity's built-in
     // white placeholder (seen when PlayerTorso hasn't been assigned a jerseyID yet,
     // e.g. AI goalies spawned with jerseyID=0 on a remote server).

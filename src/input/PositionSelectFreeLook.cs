@@ -99,10 +99,41 @@ internal sealed class PositionSelectFreeLook : MonoBehaviour
     private Vector3 _positionVelocity;
     private float _pitch, _yaw, _targetPitch, _targetYaw;
 
+    private static PositionSelectFreeLook _instance;
+
     public static void AttachTo(GameObject go)
     {
         if (go.GetComponent<PositionSelectFreeLook>() == null)
             go.AddComponent<PositionSelectFreeLook>();
+    }
+
+    // Leaves free-look synchronously (camera back to its bench pose, the
+    // position-select markers shown again, the cursor we locked released)
+    // and removes the component, for Plugin.OnDisable. Run it BEFORE
+    // TickDriver.Teardown, whose host destroy only lands at the end of the
+    // frame. Order relative to harmony.UnpatchSelf does not matter.
+    // Idempotent and safe if never attached.
+    public static void Teardown()
+    {
+        var inst = _instance;
+        _instance = null;
+        if (inst == null) return;
+        try { if (inst._active) inst.Exit(); }
+        catch (Exception e) { Plugin.LogWarning($"[QoL] position-select free-look teardown exit failed: {e.Message}"); }
+        inst._showEnterPrompt = false;
+        try { Destroy(inst); }
+        catch { }
+    }
+
+    private void Awake()
+    {
+        _instance = this;
+    }
+
+    private void OnDestroy()
+    {
+        if (_active) Exit();
+        if (_instance == this) _instance = null;
     }
 
     private void Update()

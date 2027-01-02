@@ -63,36 +63,57 @@ public static class PlayerCustomizationSection
         if (subscribedToLoad) return;
         subscribedToLoad = true;
 
-        AppearanceAPI.OnLocalAppearanceLoaded += data =>
-        {
-            selectedBodyTypeIndex = data.bodyType;
-            selectedSkinTone = data.skinTone;
-            selectedHairColor = data.hairColor;
-            selectedHatId = data.hatId;
-            selectedHat2Id = data.hat2Id;
-            Plugin.Log($"[Appearance] Loaded from server: bodyType={data.bodyType}, skin=({data.skinTone.r:F2},{data.skinTone.g:F2},{data.skinTone.b:F2}), hair=({data.hairColor.r:F2},{data.hairColor.g:F2},{data.hairColor.b:F2})");
-
-            // Apply to locker room visuals only — don't POST back what we just loaded
-            ApplyToLockerRoom(syncToServer: false);
-        };
-
+        lastKnownLevel = AppearanceAPI.PlayerLevel;
+        AppearanceAPI.OnLocalAppearanceLoaded += OnLocalAppearanceLoaded;
         // Rebuild the Appearance panel when unlocks change (XP bar + hat dropdown)
-        int lastKnownLevel = AppearanceAPI.PlayerLevel;
-        AppearanceAPI.OnUnlocksChanged += () =>
-        {
-            int currentLevel = AppearanceAPI.PlayerLevel;
-            if (currentLevel != lastKnownLevel && lastKnownLevel > 0)
-            {
-                lastKnownLevel = currentLevel;
-                if (ReskinManagerMenu.rootContainer != null && ReskinManagerMenu.rootContainer.visible)
-                    ReskinManagerMenu.Hide();
-                return;
-            }
-            lastKnownLevel = currentLevel;
+        AppearanceAPI.OnUnlocksChanged += OnUnlocksChanged;
+    }
 
-            if (ReskinManagerMenu.sections[ReskinManagerMenu.selectedSectionIndex] == "Appearance")
-                ReskinManagerMenu.CreateContentForSection(ReskinManagerMenu.selectedSectionIndex);
-        };
+    /// <summary>
+    /// Reverts SubscribeToServerLoad so a later call (plugin re-enable) subscribes again
+    /// instead of stacking a second set of handlers.
+    /// </summary>
+    public static void Teardown()
+    {
+        if (!subscribedToLoad) return;
+        subscribedToLoad = false;
+        AppearanceAPI.OnLocalAppearanceLoaded -= OnLocalAppearanceLoaded;
+        AppearanceAPI.OnUnlocksChanged -= OnUnlocksChanged;
+    }
+
+    // Level seen by the last unlocks-changed event, so a level-up can be told apart from a
+    // plain unlock-set refresh.
+    private static int lastKnownLevel;
+
+    // Updates static state and applies to locker room when the saved appearance arrives.
+    private static void OnLocalAppearanceLoaded(AppearanceAPI.AppearanceData data)
+    {
+        selectedBodyTypeIndex = data.bodyType;
+        selectedSkinTone = data.skinTone;
+        selectedHairColor = data.hairColor;
+        selectedHatId = data.hatId;
+        selectedHat2Id = data.hat2Id;
+        Plugin.Log($"[Appearance] Loaded from server: bodyType={data.bodyType}, skin=({data.skinTone.r:F2},{data.skinTone.g:F2},{data.skinTone.b:F2}), hair=({data.hairColor.r:F2},{data.hairColor.g:F2},{data.hairColor.b:F2})");
+
+        // Apply to locker room visuals only — don't POST back what we just loaded
+        ApplyToLockerRoom(syncToServer: false);
+    }
+
+    private static void OnUnlocksChanged()
+    {
+        int currentLevel = AppearanceAPI.PlayerLevel;
+        if (currentLevel != lastKnownLevel && lastKnownLevel > 0)
+        {
+            lastKnownLevel = currentLevel;
+            if (ReskinManagerMenu.rootContainer != null && ReskinManagerMenu.rootContainer.visible)
+                ReskinManagerMenu.Hide();
+            return;
+        }
+        lastKnownLevel = currentLevel;
+
+        if (ReskinManagerMenu.contentScrollViewContent != null
+            && ReskinManagerMenu.sections[ReskinManagerMenu.selectedSectionIndex] == "Appearance")
+            ReskinManagerMenu.CreateContentForSection(ReskinManagerMenu.selectedSectionIndex);
     }
 
     // Beard: -1 = none, 1536-1540

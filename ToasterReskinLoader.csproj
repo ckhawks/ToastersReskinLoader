@@ -22,7 +22,14 @@
   <ItemGroup>
     <!-- Unit tests for pure helpers live in their own net9 project. -->
     <Compile Remove="tests\**" />
+    <Compile Remove="tools\ui-assets\**" />
     <None Remove="tests\**" />
+  </ItemGroup>
+
+  <!-- The Reskin Manager's stylesheet, fonts and icons. Rebuild with tools/ui-assets/build.ps1. -->
+  <ItemGroup>
+    <EmbeddedResource Include="tools\ui-assets\trlui.bundle" LogicalName="trlui.bundle" />
+    <EmbeddedResource Include="src\survey\toaster.png" LogicalName="toaster.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -66,7 +73,7 @@
        not inside the bundle. Note that Puck's ModManager resolves Plugins relative to the
        process working directory, so a sideloaded build is only picked up when the game is
        launched from the game folder (Terminal), not from Steam/Finder. -->
-  <Target Name="PostBuildMoveDll" AfterTargets="Build">
+  <Target Name="PostBuildMoveDll" AfterTargets="Build" Condition="'$(NoDeploy)' != 'true'">
     <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
       <PluginTargetDir Include="C:\Program Files (x86)\Steam\steamapps\common\Puck\Plugins\ToasterReskinLoader\$(GameBuildFolder)" />
       <PluginTargetDir Include="C:\PuckOfficialDev\puck\Builds\Windows Client\Plugins\ToasterReskinLoader\$(GameBuildFolder)" />

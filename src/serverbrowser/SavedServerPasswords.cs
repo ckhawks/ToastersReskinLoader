@@ -81,17 +81,38 @@ internal static class SavedServerPasswords
         catch (Exception e) { Debug.LogWarning("[QoL] SavedServerPasswords init failed: " + e.Message); }
     }
 
+    // Unsubscribes, takes our controls back out of a password popup that is
+    // still open, and resets the per-session state. The saved passwords
+    // themselves live in the config and stay on disk. Order relative to
+    // harmony.UnpatchSelf does not matter (the popup postfix only injects
+    // into popups built after it). Idempotent.
     internal static void Teardown()
     {
-        try
-        {
-            EventManager.Unsubscribe<ServerJoinRequested>(OnServerJoinRequested);
-            EventManager.Unsubscribe<MatchJoinRequested>(OnMatchJoinRequested);
-            EventManager.Unsubscribe<ConnectionRejected>(OnConnectionRejected);
-            EventManager.Unsubscribe<ClientConnected>(OnClientConnected);
-        }
+        try { EventManager.Unsubscribe<ServerJoinRequested>(OnServerJoinRequested); }
         catch { }
+        try { EventManager.Unsubscribe<MatchJoinRequested>(OnMatchJoinRequested); }
+        catch { }
+        try { EventManager.Unsubscribe<ConnectionRejected>(OnConnectionRejected); }
+        catch { }
+        try { EventManager.Unsubscribe<ClientConnected>(OnClientConnected); }
+        catch { }
+
+        foreach (var element in _popupInjected)
+        {
+            try { element?.RemoveFromHierarchy(); }
+            catch { }
+        }
+        _popupInjected.Clear();
+
+        _alreadyTriedSavedFor.Clear();
+        _rememberFor.Clear();
+        _serverNameCache.Clear();
+        _lastRejectionCode = null;
     }
+
+    // Elements injected into the most recent password popup, so Teardown can
+    // remove them if that popup is still on screen.
+    private static readonly List<VisualElement> _popupInjected = new List<VisualElement>();
 
     // ──────────────────────────────── helpers ─────────────────────────────
 
@@ -312,6 +333,8 @@ internal static class SavedServerPasswords
             {
                 var root = __instance?.VisualElement;
                 if (root == null) return;
+                // A new popup replaces the old one; forget the old elements.
+                _popupInjected.Clear();
 
                 string key = KeyForLastConnection();
                 bool alreadySaved = HasSaved(key);
@@ -343,6 +366,7 @@ internal static class SavedServerPasswords
                 {
                     root.Insert(0, err);
                 }
+                _popupInjected.Add(err);
                 err.schedule.Execute(() =>
                 {
                     if (_lastRejectionCode == ConnectionRejectionCode.InvalidPassword)
@@ -366,6 +390,7 @@ internal static class SavedServerPasswords
                 });
                 remember.RegisterCallback<ChangeEvent<bool>>(evt => SetRememberFor(key, evt.newValue));
                 root.Add(remember);
+                _popupInjected.Add(remember);
 
                 // Hint reflects whether there's already a saved entry. The
                 // current OnClientConnected logic does:
@@ -381,6 +406,7 @@ internal static class SavedServerPasswords
                 hint.style.marginTop = 2;
                 hint.style.whiteSpace = WhiteSpace.Normal;
                 root.Add(hint);
+                _popupInjected.Add(hint);
             }
             catch (Exception e) { Debug.LogWarning("[QoL] SavedServerPasswords popup inject failed: " + e.Message); }
         }

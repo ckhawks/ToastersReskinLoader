@@ -224,6 +224,21 @@ public static class FullArenaSwapper
         return PathManager.FindWorkshopFolder(workshopId);
     }
 
+    /// <summary>
+    /// Runtime disable: resets the reflection handles and discovery cache so a re-enable
+    /// starts clean. An arena already loaded through SceneryChanger stays until the next
+    /// scene load (SceneryChanger's unload is not wired up), and the profile is left
+    /// untouched so the choice survives a re-enable.
+    /// </summary>
+    public static void Teardown()
+    {
+        isInitialized = false;
+        initAttempted = false;
+        sceneInformationType = null;
+        requestLoadMethod = null;
+        availableArenas.Clear();
+    }
+
     /// <summary>Disables full arena replacement and saves the change to profile.</summary>
     public static void DisableFullArena()
     {

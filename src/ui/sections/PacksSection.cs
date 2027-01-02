@@ -21,8 +21,7 @@ public static class PacksSection
         titleRow.style.justifyContent = Justify.SpaceBetween;
         sectionTitleGroup.style.flexDirection = FlexDirection.Column;
         Label contentSectionTitle = new Label("Packs");
-        contentSectionTitle.style.fontSize = 30;
-        contentSectionTitle.style.color = Color.white;
+        contentSectionTitle.AddToClassList("trl-page__title");
         sectionTitleGroup.Add(contentSectionTitle);
         Label packsNumberLabel =
             UITools.CreateConfigurationLabel($"{ReskinRegistry.reskinPacks.Count} pack{(ReskinRegistry.reskinPacks.Count == 1 ? "" : "s")} loaded");

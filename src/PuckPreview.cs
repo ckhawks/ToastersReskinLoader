@@ -99,6 +99,21 @@ public static class PuckPreview
         _ownedMaterials.Clear();
     }
 
+    /// <summary>
+    /// Runtime disable: removes the preview rig and drops the borrowed puck assets (they
+    /// belong to the game and are not destroyed). Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        try { Hide(); }
+        catch (System.Exception e) { Plugin.LogError($"[PuckPreview] Teardown failed: {e.Message}"); }
+        _puckMesh = null;
+        _puckMaterialTemplate = null;
+        _puckScale = 1f;
+        _camera = null;
+        Mode = PuckPreviewMode.Row;
+    }
+
     /// <summary>Rebuilds the display pucks (call after the active list changes).</summary>
     public static void Refresh()
     {

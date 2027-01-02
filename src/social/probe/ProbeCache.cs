@@ -44,9 +44,13 @@ public static class ProbeCache
         Plugin.Log($"ProbeCache initialized (cached {_probes.Length} probe(s))");
     }
 
+    // Unsubscribes and drops the in-memory probe list. probes.json is kept on
+    // disk; Initialize reloads it.
     public static void Shutdown()
     {
-        EventManager.Unsubscribe<PlayerGetProbesResponded>(OnPlayerGetProbesResponded);
+        try { EventManager.Unsubscribe<PlayerGetProbesResponded>(OnPlayerGetProbesResponded); }
+        catch (Exception e) { Plugin.LogError($"ProbeCache unsubscribe failed: {e.Message}"); }
+        lock (_lock) _probes = Array.Empty<Probe>();
     }
 
     /// Ask the backend for the current probe catalog. The response arrives on

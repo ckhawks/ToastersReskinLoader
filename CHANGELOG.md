@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.0
+
+### Added
+- **Four new hats, two back items and two stick items:** Top Hat, Trader's Hat, Umbrella Hat, Propeller Hat, Shark Fin, Wet Floor Sign, Donuts and Fairy Lights. The propeller spins, and the fairy lights glow.
+- **Community survey:** while the PuckStats community survey is open, a small card beside the main menu asks if you want to take it. It shows at most three times, three days apart, and No Thanks turns it off for that survey.
+
+## 2.7.2
+
+### Fixed
+- **Steam login no longer fails with TRL enabled.** The game could pick up the Steam ticket TRL asks for at startup and try to log in with it, which failed and left the game retrying forever. TRL now keeps its ticket away from the game's login, and only uses the ticket it asked for itself.
+
 ## 2.7.1
 
 ### Fixed

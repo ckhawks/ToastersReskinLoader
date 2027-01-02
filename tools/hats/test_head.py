@@ -1,5 +1,5 @@
 # Renders TRL hat FBX files on the official Puck head + helmet (C:\PuckOfficialDev\puck), placed the
-# way HatSwapper places head items: hat space -> head space is rotate 180 about Z, scale 10, then
+# way HatSwapper places head items: hat space -> head space is rotate 180 about Z, scale by Scale / 12 (the head is 0.12), then
 # lift by the HatDefinition YOffset (3.7 when unset). Verified against in-game screenshots of the
 # dunce cap at 3.5. Usage:
 #   blender -b --python tools/hats/test_head.py -- <out_prefix> <hat.fbx> <yOffset> [<hat.fbx> <yOffset> ...]
@@ -7,6 +7,7 @@
 
 import bpy, math, sys
 from mathutils import Vector, Matrix
+HAT_SCALE = 100  # HatDefinition.Scale; 100 when unset
 args = sys.argv[sys.argv.index("--")+1:]
 out = args[0]
 items = [(args[i], float(args[i+1])) for i in range(1, len(args), 2)]  # (fbx path, yOffset)
@@ -33,7 +34,7 @@ if f: f.hide_render = True
 for path, yoff in items:
     before = set(bpy.data.objects)
     bpy.ops.import_scene.fbx(filepath=path)
-    xf = Matrix.Translation((0, 0, yoff)) @ Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(10, 4)
+    xf = Matrix.Translation((0, 0, yoff)) @ Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(HAT_SCALE / 12, 4)
     for o in set(bpy.data.objects) - before:
         if o.parent is None:
             o.matrix_world = xf @ o.matrix_world

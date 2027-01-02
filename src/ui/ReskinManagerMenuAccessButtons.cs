@@ -143,6 +143,43 @@ public static class ReskinManagerMenuAccessButtons
         TryInject();
     }
 
+    // Reverts Setup: stops listening for UIReady and removes the injected button from the
+    // main and pause menus, so the next Setup (plugin re-enable) starts from scratch.
+    public static void Teardown()
+    {
+        if (uiReadySubscribed)
+        {
+            try { EventManager.Unsubscribe<UIReady>(OnUIReady); }
+            catch (System.Exception e) { Plugin.LogError($"ReskinManagerMenuAccessButtons unsubscribe failed: {e}"); }
+            uiReadySubscribed = false;
+        }
+
+        RemoveInjectedButton(mainMenuSettingsButton?.parent);
+        RemoveInjectedButton(pauseMenuSettingsButton?.parent);
+        // The reference buttons may be stale after a UI reload; also search the live views.
+        RemoveInjectedButton(UITools.GetView<UIMainMenu>()?.View);
+        RemoveInjectedButton(UITools.GetView<UIPauseMenu>()?.View);
+
+        mainMenu = null;
+        mainMenuSettingsButton = null;
+        pauseMenuSettingsButton = null;
+    }
+
+    private static void RemoveInjectedButton(VisualElement root)
+    {
+        if (root == null) return;
+        try
+        {
+            // Collect first: removing while the query walks the tree would skip siblings.
+            foreach (var button in root.Query<Button>(ButtonName).ToList())
+                button.RemoveFromHierarchy();
+        }
+        catch (System.Exception e)
+        {
+            Plugin.LogError($"Removing the Reskin Manager button failed: {e}");
+        }
+    }
+
     private static void TryInject()
     {
         try

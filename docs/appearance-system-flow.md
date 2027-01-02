@@ -130,16 +130,19 @@ sequenceDiagram
 
 ## XP Formula
 
+Source of truth: `nextjs/util/xp.ts` in the puckstats repo.
+
 | Level | XP to next | Cumulative |
 |-------|-----------|------------|
-| 1→2   | 100       | 100        |
-| 2→3   | 150       | 250        |
-| 3→4   | 200       | 450        |
-| 4→5   | 250       | 700        |
-| N→N+1 | 50 + N×50 | —          |
+| 1→2   | 200       | 200        |
+| 2→3   | 200       | 400        |
+| 3→4   | 300       | 700        |
+| 4→5   | 400       | 1100       |
+| N→N+1 (N >= 3) | 100 × ((N+1)/2)^1.5, rounded to nearest 50 | — |
 
 - **In-game:** 0.1 XP/sec (30 XP per 5-min heartbeat)
-- **Warmup:** 0.05 XP/sec (15 XP per 5-min heartbeat)
+- **Warmup:** 0.075 XP/sec (~22 XP per 5-min heartbeat)
+- **Toaster's Rink servers:** 1.2x bonus
 - **Menu:** 0 XP/sec
 - **AFK:** 0 XP if < 10 inputs per heartbeat
 - **Diminishing returns:** Full XP for first hour, then 75% → 50% → 25% → 10%

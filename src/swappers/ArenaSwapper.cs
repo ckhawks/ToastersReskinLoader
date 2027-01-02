@@ -443,6 +443,7 @@ public static class ArenaSwapper
         {
             var mat = mr.material; // instanced so we don't tint the shared asset globally
             if (mat == null) continue;
+            RuntimeRevert.TrackMaterial(mat);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
         }
@@ -474,7 +475,10 @@ public static class ArenaSwapper
             {
                 var mat = mr.material;
                 if (mat != null && mat.HasProperty("_Smoothness"))
+                {
+                    RuntimeRevert.TrackMaterial(mat);
                     mat.SetFloat("_Smoothness", p.glassSmoothness);
+                }
             }
 
             // Pillars color.
@@ -489,6 +493,9 @@ public static class ArenaSwapper
     static readonly FieldInfo _crowdDensityField = typeof(CrowdManager)
         .GetField("crowdDensity",
             BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static CrowdManager _densityOwner;
+    private static float _originalCrowdDensity;
 
     // B1494 made Register/UnregisterCrowdPosition private.
     static readonly MethodInfo _registerCrowdPositionMethod =
@@ -515,6 +522,13 @@ public static class ArenaSwapper
             var crowdManager = core.GameSingleton<CrowdManager>.Instance;
             if (crowdManager == null)
                 return;
+
+            // Remember the scene's own density (per CrowdManager) for a runtime disable.
+            if (!ReferenceEquals(_densityOwner, crowdManager))
+            {
+                _densityOwner = crowdManager;
+                _originalCrowdDensity = (float)_crowdDensityField.GetValue(crowdManager);
+            }
 
             // Update density
             _crowdDensityField.SetValue(crowdManager,
@@ -578,6 +592,8 @@ public static class ArenaSwapper
                         return;
                     }
 
+                    RuntimeRevert.TrackMaterial(netMeshRenderer.material);
+
                     if (_netOriginalTexture == null)
                     {
                         _netOriginalTexture = netMeshRenderer.material.GetTexture("_BaseMap");
@@ -626,6 +642,8 @@ public static class ArenaSwapper
 
                 bool isBlue = goal.gameObject.name.Contains("Blue");
 
+                RuntimeRevert.TrackMaterial(mr.material);
+
                 // Cache original colors
                 if (isBlue && _originalBlueGoalFrameColor == null)
                     _originalBlueGoalFrameColor = mr.material.GetColor("_BaseColor");
@@ -655,6 +673,105 @@ public static class ArenaSwapper
         {
             Plugin.LogError($"Failed to update goal frame colors: {e.Message}");
         }
+    }
+
+    // ── Runtime disable ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// Shows everything the arena toggles hid and puts the crowd back at the scene's own
+    /// density. Run after Harmony is unpatched (the scoreboard and holiday-decoration
+    /// patches would otherwise block the restore) and after SkyboxSwapper.Teardown.
+    /// Arena material tints are reverted by RuntimeRevert. Each step is isolated and the
+    /// whole thing is idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        RunTeardownStep("crowd", ShowCrowdObjects);
+        RunTeardownStep("hangar", ShowOutdoorObjects);
+        RunTeardownStep("scoreboard", () =>
+        {
+            bool hadHidden = hiddenScoreboardObjects.Count > 0;
+            ShowScoreboardObjects();
+            // ShowScoreboardObjects turns the digits on; vanilla only shows them in
+            // certain phases, so match the current one.
+            if (hadHidden) SyncScoreboardsToGamePhase();
+        });
+        RunTeardownStep("banners", () => ShowTrackedObjects(hiddenBannerObjects));
+        RunTeardownStep("speakers", () =>
+        {
+            foreach (var r in hiddenSpeakerRenderers)
+                if (r != null) r.enabled = true;
+            hiddenSpeakerRenderers.Clear();
+        });
+        RunTeardownStep("glass", ShowGlassObjects);
+        RunTeardownStep("holiday decorations", () =>
+        {
+            // With the ShowFor postfix gone this is vanilla: shown only for the
+            // current holiday.
+            foreach (var decoration in Object.FindObjectsByType<HolidayDecoration>(FindObjectsInactive.Include))
+            {
+                if (decoration.name != ChristmasLightsName && !HangarDecorationNames.Contains(decoration.name))
+                    continue;
+                _holidayDecorationShowForMethod?.Invoke(decoration, new object[] { GlobalStateManager.Holiday });
+            }
+        });
+        RunTeardownStep("spectators", RestoreCrowdDensity);
+
+        _densityOwner = null;
+        _netOriginalTexture = null;
+        _originalBlueGoalFrameColor = null;
+        _originalRedGoalFrameColor = null;
+    }
+
+    private static void RunTeardownStep(string name, Action step)
+    {
+        try { step(); }
+        catch (Exception e) { Plugin.LogError($"[Arena] Teardown step '{name}' failed: {e.Message}"); }
+    }
+
+    private static void SyncScoreboardsToGamePhase()
+    {
+        bool on;
+        switch (GlobalStateManager.GameState.Phase)
+        {
+            case GamePhase.PreGame:
+            case GamePhase.FaceOff:
+            case GamePhase.Play:
+            case GamePhase.BlueScore:
+            case GamePhase.RedScore:
+            case GamePhase.Replay:
+            case GamePhase.Intermission:
+            case GamePhase.GameOver:
+            case GamePhase.PostGame:
+                on = true;
+                break;
+            default:
+                on = false;
+                break;
+        }
+
+        MethodInfo method = on ? _scoreboardTurnOnMethod : _scoreboardTurnOffMethod;
+        if (method == null) return;
+        foreach (var scoreboard in Object.FindObjectsByType<Scoreboard>())
+            method.Invoke(scoreboard, null);
+    }
+
+    private static void RestoreCrowdDensity()
+    {
+        var crowdManager = core.GameSingleton<CrowdManager>.Instance;
+        if (crowdManager == null || !ReferenceEquals(crowdManager, _densityOwner)) return;
+        if (_crowdDensityField == null || _registerCrowdPositionMethod == null || _unregisterCrowdPositionMethod == null)
+            return;
+
+        _crowdDensityField.SetValue(crowdManager, _originalCrowdDensity);
+
+        // Re-roll the crowd at the vanilla density (the crowd may also have been
+        // emptied by the crowd toggle, which only unregisters positions).
+        CrowdPosition[] positions = Object.FindObjectsByType<CrowdPosition>();
+        foreach (var pos in positions)
+            _unregisterCrowdPositionMethod.Invoke(crowdManager, new object[] { pos });
+        foreach (var pos in positions)
+            _registerCrowdPositionMethod.Invoke(crowdManager, new object[] { pos });
     }
 
     [HarmonyPatch(typeof(Scoreboard), "TurnOn")]

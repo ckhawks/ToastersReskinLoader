@@ -22,6 +22,13 @@ internal static class KeyRebinder
         _callback = onResult;
     }
 
+    /// Drops a pending capture without invoking it, for Plugin.OnDisable (the
+    /// settings UI that armed it is going away). Idempotent.
+    public static void Teardown()
+    {
+        _callback = null;
+    }
+
     public static void Tick()
     {
         if (_callback == null) return;

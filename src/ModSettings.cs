@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Text.Json;
+using ToasterReskinLoader.survey;
 
 namespace ToasterReskinLoader;
 
@@ -22,6 +23,9 @@ public class ModSettings
     // off stops sending and purges the user's stored settings data. NEVER includes
     // server passwords or other ServerPrefs data, team names, or window geometry.
     public bool ShareSettingsAnalytics { get; set; } = true;
+
+    // Null until the player has been asked to take a PuckStats survey.
+    public SurveyPromptState SurveyPrompt { get; set; }
 
     static string ConfigurationFileName = $"{Plugin.MOD_NAME}.json";
 

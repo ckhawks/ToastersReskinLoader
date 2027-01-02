@@ -87,6 +87,8 @@ public static class PuckSwapper
                 return;
             }
 
+            RuntimeRevert.TrackMaterial(puckMeshRenderer.material);
+
             // these should only run on the first go around setting the puck from vanilla->custom
             if (_originalTexture == null)
             {
@@ -179,6 +181,7 @@ public static class PuckSwapper
             // Capture the prefab's original scale once (before any shrink is applied)
             // so toggling the feature off restores the exact vanilla size.
             _originalPuckScale ??= meshTransform.localScale;
+            RuntimeRevert.TrackLocalScale(meshTransform);
 
             bool shrink = ReskinProfileManager.currentProfile.puckShrinkViewmodel;
             meshTransform.localScale = shrink
@@ -206,6 +209,18 @@ public static class PuckSwapper
         {
             Plugin.LogError($"Error applying puck viewmodel scale to all pucks: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Runtime disable. Puck materials and the viewmodel shrink are reverted by
+    /// RuntimeRevert; this drops the captured originals so a re-enable re-captures them.
+    /// </summary>
+    public static void Teardown()
+    {
+        _originalTexture = null;
+        _originalBumpMap = null;
+        _originalPuckScale = null;
+        _loggedHierarchy = false;
     }
 
     // Set all puck textures; called when Puck reskin settings are changed

@@ -64,25 +64,70 @@ public static class EmoteRuntime
         input = EmoteInput.Create(Atlas);
     }
 
+    // Plugin.OnDisable entry point (also used when Setup can't finish).
+    // Order matters inside: the chat / quick chat restore and the hover and
+    // input teardown run while the atlas still exists, the sprite asset is
+    // unregistered from the text caches before it is destroyed. Relative to
+    // harmony.UnpatchSelf it can run either side (the chat patches only call
+    // into the already-cleared state), but running it BEFORE the unpatch
+    // matches the existing OnDisable order. Every step is isolated so one
+    // failure can't strand the rest. Idempotent.
     public static void Teardown()
     {
-        input?.Destroy();
-        input = null;
-        hover?.Destroy();
-        hover = null;
-        EmoteChat.Teardown();
-        EmoteQuickChatMenu.Teardown();
-        EmoteFeed.SetsChanged -= EmoteAPI.OnSetsChanged;
-        EmoteAPI.Reset();
-        feed?.Destroy();
-        feed = null;
-        animator?.Destroy();
-        animator = null;
-        if (Atlas != null)
+        Step("input", () =>
         {
-            SpriteAssetRegistry.Unregister(Atlas.SpriteAsset);
-            Atlas.Destroy();
-            Atlas = null;
+            input?.Destroy();
+            input = null;
+        });
+        Step("hover", () =>
+        {
+            hover?.Destroy();
+            hover = null;
+        });
+        Step("chat", EmoteChat.Teardown);
+        Step("quick chat", EmoteQuickChatMenu.Teardown);
+        Step("api", () =>
+        {
+            EmoteFeed.SetsChanged -= EmoteAPI.OnSetsChanged;
+            EmoteAPI.Reset();
+        });
+        Step("feed", () =>
+        {
+            feed?.Destroy();
+            feed = null;
+        });
+        Step("animator", () =>
+        {
+            animator?.Destroy();
+            animator = null;
+        });
+        Step("atlas", () =>
+        {
+            if (Atlas != null)
+            {
+                EmoteAtlas atlas = Atlas;
+                Atlas = null;
+                try
+                {
+                    SpriteAssetRegistry.Unregister(atlas.SpriteAsset);
+                }
+                finally
+                {
+                    atlas.Destroy();
+                }
+            }
+        });
+    }
+
+    static void Step(string name, System.Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (System.Exception e)
+        {
+            Plugin.LogError($"[Emotes] Teardown step '{name}' failed: {e.Message}");
         }
     }
 }

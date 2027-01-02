@@ -12,6 +12,7 @@
 // degrades to a no-op instead of taking the plugin down.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using ToasterReskinLoader.core;
 using UnityEngine;
@@ -35,6 +36,61 @@ public static class ColorGrade
     // toggle can restore whatever the game shipped with.
     private static bool _hdrCaptured;
     private static bool _originalHDR;
+
+    // Cameras whose allowHDR we forced on, with their original value.
+    private static readonly Dictionary<Camera, bool> _cameraAllowHDR = new Dictionary<Camera, bool>();
+
+    /// <summary>
+    /// Runtime disable: destroys the grading Volume and its profile, puts the pipeline
+    /// HDR flag and any camera allowHDR TRL forced back to their originals, and resets
+    /// every static so Apply() rebuilds from scratch after a re-enable. Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        try
+        {
+            if (_host != null) UnityEngine.Object.Destroy(_host);
+            if (_profile != null)
+            {
+                foreach (var component in _profile.components)
+                    if (component != null) UnityEngine.Object.Destroy(component);
+                UnityEngine.Object.Destroy(_profile);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"ColorGrade.Teardown volume cleanup failed: {e.Message}");
+        }
+        _host = null;
+        _volume = null;
+        _profile = null;
+        _colorAdjustments = null;
+        _whiteBalance = null;
+
+        try
+        {
+            if (_hdrCaptured)
+            {
+                var asset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+                var field = typeof(UniversalRenderPipelineAsset)
+                    .GetField("m_SupportsHDR", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (asset != null && field != null && (bool)field.GetValue(asset) != _originalHDR)
+                    field.SetValue(asset, _originalHDR);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"ColorGrade.Teardown HDR restore failed: {e.Message}");
+        }
+        _hdrCaptured = false;
+
+        foreach (var kv in _cameraAllowHDR)
+        {
+            try { if (kv.Key != null) kv.Key.allowHDR = kv.Value; }
+            catch { }
+        }
+        _cameraAllowHDR.Clear();
+    }
 
     /// <summary>
     /// Pushes the persisted config to the runtime Volume (creating it on first
@@ -157,7 +213,12 @@ public static class ColorGrade
                 if (target)
                 {
                     foreach (var cam in Camera.allCameras)
-                        if (cam != null) cam.allowHDR = true;
+                    {
+                        if (cam == null) continue;
+                        if (!_cameraAllowHDR.ContainsKey(cam))
+                            _cameraAllowHDR[cam] = cam.allowHDR;
+                        cam.allowHDR = true;
+                    }
                 }
             }
         }

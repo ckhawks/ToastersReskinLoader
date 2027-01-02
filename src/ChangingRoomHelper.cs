@@ -379,9 +379,14 @@ public static class ChangingRoomHelper
         {
             var usernameText = (TMPro.TMP_Text)_usernameTextField?.GetValue(playerMesh.PlayerTorso);
             var numberText = (TMPro.TMP_Text)_numberTextField?.GetValue(playerMesh.PlayerTorso);
-            if (usernameText != null) usernameText.color = textColor;
+            if (usernameText != null)
+            {
+                PlayerTextSwapper.TrackText(usernameText);
+                usernameText.color = textColor;
+            }
             if (numberText != null)
             {
+                PlayerTextSwapper.TrackText(numberText);
                 numberText.color = textColor;
                 PlayerTextSwapper.ApplyNumberOutline(numberText, outlineColor, outlineWidth);
             }
@@ -397,6 +402,7 @@ public static class ChangingRoomHelper
     /// </summary>
     private static void SetMaterialColor(Material mat, Color color)
     {
+        RuntimeRevert.TrackMaterial(mat);
         mat.color = color;
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
         if (mat.HasProperty("baseColorFactor")) mat.SetColor("baseColorFactor", color);
@@ -604,6 +610,56 @@ public static class ChangingRoomHelper
                 Plugin.LogError($"Error in LockerRoomStickSetSkinIDPatch: {e}");
             }
         }
+    }
+
+    // ==================== RUNTIME DISABLE ====================
+
+    /// <summary>
+    /// Hands the locker room back to the game when TRL is disabled at runtime. Run after
+    /// Harmony is unpatched: it puts back the user's real team/role if the reskin menu
+    /// was previewing another one, then has LockerRoomPlayer/LockerRoomStick repaint from
+    /// settings, which with our postfixes gone restores the vanilla jersey, headgear,
+    /// stick skin and tape. Safe to call outside the locker room and more than once.
+    /// </summary>
+    public static void Teardown()
+    {
+        try
+        {
+            if (hasOverride)
+            {
+                hasOverride = false;
+                SetTeamRoleWithoutSaving(savedTeam, savedRole);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"[ChangingRoomHelper] Restoring team/role failed: {e.Message}");
+        }
+
+        try
+        {
+            if (IsInMainMenu())
+            {
+                Scan();
+                ForceModelRefresh();
+                if (lockerRoomCamera != null)
+                    lockerRoomCamera.SetPosition("default");
+                if (lockerRoomPlayer != null)
+                {
+                    lockerRoomPlayer.AllowRotation = false;
+                    SetRotationFromPreset(lockerRoomPlayer, "front");
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"[ChangingRoomHelper] Locker room repaint failed: {e.Message}");
+        }
+
+        lockerRoomStick = null;
+        lockerRoomPlayer = null;
+        lockerRoomCamera = null;
+        loggedReflectionMissing = false;
     }
 
     // ==================== LEGACY COMPAT (called from Plugin.OnEnable) ====================

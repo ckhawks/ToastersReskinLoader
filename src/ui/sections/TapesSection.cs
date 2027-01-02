@@ -129,9 +129,7 @@ public static class TapesSection
 
         // Blue Team Skaters
         Label blueSkaterTitle = new Label("Blue Team Skaters");
-        blueSkaterTitle.style.fontSize = 24;
-        blueSkaterTitle.style.color = Color.white;
-        blueSkaterTitle.style.marginTop = 16;
+        blueSkaterTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(blueSkaterTitle);
 
         CreateTapeControls(
@@ -180,9 +178,7 @@ public static class TapesSection
 
         // Blue Team Goalies
         Label blueGoalieTitle = new Label("Blue Team Goalies");
-        blueGoalieTitle.style.fontSize = 24;
-        blueGoalieTitle.style.color = Color.white;
-        blueGoalieTitle.style.marginTop = 16;
+        blueGoalieTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(blueGoalieTitle);
 
         CreateTapeControls(
@@ -231,9 +227,7 @@ public static class TapesSection
 
         // Red Team Skaters
         Label redSkaterTitle = new Label("Red Team Skaters");
-        redSkaterTitle.style.fontSize = 24;
-        redSkaterTitle.style.color = Color.white;
-        redSkaterTitle.style.marginTop = 16;
+        redSkaterTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(redSkaterTitle);
 
         CreateTapeControls(
@@ -282,9 +276,7 @@ public static class TapesSection
 
         // Red Team Goalies
         Label redGoalieTitle = new Label("Red Team Goalies");
-        redGoalieTitle.style.fontSize = 24;
-        redGoalieTitle.style.color = Color.white;
-        redGoalieTitle.style.marginTop = 16;
+        redGoalieTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(redGoalieTitle);
 
         CreateTapeControls(

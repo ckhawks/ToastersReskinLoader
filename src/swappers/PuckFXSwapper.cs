@@ -27,6 +27,13 @@ public static class PuckFXSwapper
         .GetField("puckOutlineSettings",
             BindingFlags.Instance | BindingFlags.NonPublic);
 
+    private static SoftOutlineSettings _outlineOwner;
+    private static Color _originalOutlineColor;
+    private static int _originalOutlineKernelSize;
+
+    // Vanilla gradient of each verticality line TRL recolored.
+    private static readonly Dictionary<LineRenderer, Gradient> _originalLineGradients = new Dictionary<LineRenderer, Gradient>();
+
     /// <summary>
     /// Applies the puck outline color and kernel size.
     /// Can be called at startup and whenever the user changes outline settings.
@@ -50,6 +57,15 @@ public static class PuckFXSwapper
             {
                 Plugin.LogWarning("puckOutlineSettings is null, cannot set puck outline.");
                 return;
+            }
+
+            // A ScriptableObject asset: the change outlives the scene, so remember the
+            // shipped values for a runtime disable.
+            if (!ReferenceEquals(_outlineOwner, puckOutlineSettings))
+            {
+                _outlineOwner = puckOutlineSettings;
+                _originalOutlineColor = puckOutlineSettings.sharedColor;
+                _originalOutlineKernelSize = puckOutlineSettings.kernelSize;
             }
 
             var profile = ReskinProfileManager.currentProfile;
@@ -117,6 +133,7 @@ public static class PuckFXSwapper
             }
 
             // Set the elevation indicator (outer ring) color
+            RuntimeRevert.TrackMaterial(puckElevationIndicatorMaterial);
             Color elevationIndicatorColor = profile.puckFXElevationIndicatorColor;
             puckElevationIndicatorMaterial.SetColor("_Outer_Color", elevationIndicatorColor);
 
@@ -124,6 +141,12 @@ public static class PuckFXSwapper
             LineRenderer lineRenderer =
                 (LineRenderer)_lineRendererField.GetValue(puckElevationIndicator);
 
+            if (lineRenderer != null && !_originalLineGradients.ContainsKey(lineRenderer))
+            {
+                if (_originalLineGradients.Count >= 64) PruneLineGradients();
+                _originalLineGradients[lineRenderer] = lineRenderer.colorGradient;
+            }
+            RuntimeRevert.TrackMaterial(lineRenderer.material);
             lineRenderer.material.color = lineColor;
             var gradient = new Gradient();
             gradient.colorKeys = new[]
@@ -394,6 +417,9 @@ public static class PuckFXSwapper
                 return;
             }
 
+            // Renderer-feature asset shared by every scene; recorded for a runtime disable.
+            RuntimeRevert.TrackMaterial(mat);
+
             var profile = ReskinProfileManager.currentProfile;
             Color color = profile.puckFXSilhouetteColor;
             mat.SetColor("_BaseColor", color);
@@ -419,6 +445,8 @@ public static class PuckFXSwapper
     // Called from SwapperManager.Setup / Destroy.
     public static void Initialize()
     {
+        // Drop any earlier subscription first so a second Setup can't double-subscribe.
+        Cleanup();
         EventManager.Subscribe<PuckSpawned>(OnPuckSpawned);
         EventManager.Subscribe<ServerChanged>(OnServerChanged);
     }
@@ -427,6 +455,72 @@ public static class PuckFXSwapper
     {
         EventManager.Unsubscribe<PuckSpawned>(OnPuckSpawned);
         EventManager.Unsubscribe<ServerChanged>(OnServerChanged);
+    }
+
+    private static void PruneLineGradients()
+    {
+        var dead = new List<LineRenderer>();
+        foreach (var kv in _originalLineGradients)
+            if (kv.Key == null) dead.Add(kv.Key);
+        foreach (var lr in dead) _originalLineGradients.Remove(lr);
+    }
+
+    /// <summary>
+    /// Runtime disable: unsubscribes, removes every TRL puck trail, puts the outline
+    /// settings asset and verticality-line gradients back, and frees the trail material.
+    /// Indicator/silhouette material colors are reverted by RuntimeRevert. Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        try { Cleanup(); }
+        catch (Exception e) { Plugin.LogError($"PuckFX teardown unsubscribe failed: {e.Message}"); }
+
+        try
+        {
+            foreach (Puck puck in PuckRegistry.GetPucks(true))
+            {
+                if (puck == null) continue;
+                var trail = puck.transform.Find(TrailChildName);
+                if (trail != null) Object.Destroy(trail.gameObject);
+            }
+            // Catch trails on pucks no longer in the registry (despawning, replay).
+            foreach (var tr in Object.FindObjectsByType<TrailRenderer>(FindObjectsInactive.Include))
+                if (tr != null && tr.gameObject.name == TrailChildName) Object.Destroy(tr.gameObject);
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"PuckFX teardown trail removal failed: {e.Message}");
+        }
+
+        if (_trailMaterial != null)
+        {
+            Object.Destroy(_trailMaterial);
+            _trailMaterial = null;
+        }
+
+        try
+        {
+            if (_outlineOwner != null)
+            {
+                _outlineOwner.sharedColor = _originalOutlineColor;
+                _outlineOwner.kernelSize = _originalOutlineKernelSize;
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.LogError($"PuckFX teardown outline restore failed: {e.Message}");
+        }
+        _outlineOwner = null;
+
+        foreach (var kv in _originalLineGradients)
+        {
+            try { if (kv.Key != null) kv.Key.colorGradient = kv.Value; }
+            catch { }
+        }
+        _originalLineGradients.Clear();
+
+        // IsPHLServer is left alone: it mirrors the current server, and ServerChanged
+        // won't fire again if TRL is re-enabled on the same server.
     }
 
     // Apply trail settings when a puck spawns (was a postfix on PuckManager.AddPuck)

@@ -80,12 +80,18 @@ public static class PartyLineup
         EventManager.Subscribe<PlayerPartyDataChanged>(OnPartyDataChanged);
     }
 
+    // Plugin.OnDisable entry point: destroys every party clone (and the
+    // materials it owns) and unsubscribes. Must run BEFORE SwapperManager is
+    // torn down, since DestroySlot still talks to GenderSwapper / HatSwapper.
+    // Order relative to harmony.UnpatchSelf does not matter. Idempotent.
     public static void Cleanup()
     {
-        DestroyAll();
+        try { DestroyAll(); }
+        catch (Exception e) { Plugin.LogError($"[PartyLineup] cleanup failed: {e.Message}"); }
         if (initialized)
         {
-            EventManager.Unsubscribe<PlayerPartyDataChanged>(OnPartyDataChanged);
+            try { EventManager.Unsubscribe<PlayerPartyDataChanged>(OnPartyDataChanged); }
+            catch { }
             initialized = false;
         }
     }
@@ -111,6 +117,9 @@ public static class PartyLineup
     private static IEnumerator RebuildAfterDelay()
     {
         yield return null; // wait one frame
+        // The runner (UIManager) outlives the plugin; don't rebuild a lineup
+        // Cleanup just tore down.
+        if (!initialized) yield break;
         var partyData = GlobalStateManager.PlayerState.PartyData;
         if (partyData?.memberSteamIds != null)
             RebuildLineup(partyData.memberSteamIds);

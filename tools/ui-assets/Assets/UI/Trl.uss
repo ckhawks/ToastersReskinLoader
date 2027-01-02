@@ -1,0 +1,550 @@
+.trl-root {
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-Medium.ttf");
+    -unity-font-style: normal;
+    font-size: 16px;
+    letter-spacing: 0;
+    color: rgb(243, 243, 242);
+}
+
+.trl-root Label,
+.trl-root Button {
+    margin: 0;
+    padding: 0;
+    -unity-font-style: normal;
+    letter-spacing: 0;
+    text-shadow: 0 0 0 rgba(0, 0, 0, 0);
+}
+
+.trl-window {
+    position: absolute;
+    left: 40px;
+    top: 84px;
+    bottom: 60px;
+    width: 900px;
+    max-width: 58%;
+    background-color: rgba(15, 15, 15, 0.965);
+    backdrop-filter: blur(16px);
+}
+
+.trl-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    height: 90px;
+    flex-shrink: 0;
+    padding-right: 18px;
+    background-color: rgba(255, 255, 255, 0.012);
+}
+
+.trl-title {
+    flex-direction: row;
+    height: 90px;
+    flex-shrink: 0;
+}
+
+.trl-title__block {
+    flex-direction: row;
+    align-items: center;
+    min-width: 380px;
+    padding: 0 60px 0 30px;
+}
+
+.trl-title__block > .trl-icon {
+    width: 28px;
+    height: 28px;
+    margin-right: 16px;
+    -unity-background-image-tint-color: rgb(25, 25, 25);
+}
+
+.trl-title .trl-title__name {
+    color: rgb(25, 25, 25);
+    font-size: 27px;
+    letter-spacing: -0.6px;
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-Bold.ttf");
+}
+
+.trl-title .trl-title__detail {
+    color: rgb(92, 92, 91);
+    font-size: 14.5px;
+}
+
+.trl-title__cut {
+    margin-left: -16px;
+}
+
+.trl-title__cut--1 {
+    width: 84px;
+}
+
+.trl-title__cut--2 {
+    width: 64px;
+}
+
+.trl-title__cut--3 {
+    width: 48px;
+}
+
+.trl-header__actions {
+    flex-direction: row;
+    align-items: center;
+}
+
+.trl-root .trl-save-state {
+    margin-right: 14px;
+    font-size: 14.5px;
+}
+
+.trl-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    background-size: contain;
+    -unity-background-image-tint-color: rgb(243, 243, 242);
+}
+
+.trl-icon--palette {
+    background-image: url("project://database/Assets/UI/Images/palette.png");
+}
+
+.trl-icon--close {
+    background-image: url("project://database/Assets/UI/Images/close.png");
+}
+
+.trl-icon--arrow {
+    background-image: url("project://database/Assets/UI/Images/expand_more.png");
+}
+
+.trl-root .trl-window .trl-button {
+    height: auto;
+    min-height: 36px;
+    padding: 0 16px;
+    margin-top: 4px;
+    margin-bottom: 4px;
+    border-width: 0;
+    border-radius: 0;
+    font-size: 15px;
+    -unity-text-align: middle-center;
+    color: rgb(243, 243, 242);
+    background-color: rgba(255, 255, 255, 0.032);
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-SemiBold.ttf");
+    transition-property: background-color, scale;
+    transition-duration: 0.14s;
+}
+
+.trl-root .trl-window .trl-button:hover:enabled {
+    background-color: rgba(255, 255, 255, 0.078);
+}
+
+.trl-root .trl-window .trl-button:active:enabled {
+    scale: 0.98;
+}
+
+.trl-root .trl-window .trl-button:disabled {
+    opacity: 0.4;
+}
+
+.trl-root .trl-window .trl-close {
+    width: 36px;
+    height: 36px;
+    margin-left: 8px;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.trl-root .trl-window .trl-close:hover {
+    background-color: rgba(255, 255, 255, 0.078);
+}
+
+.trl-body {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.trl-sidebar {
+    width: 270px;
+    flex-shrink: 0;
+    background-color: rgba(255, 255, 255, 0.008);
+}
+
+.trl-search {
+    padding: 16px 16px 10px 16px;
+    flex-shrink: 0;
+}
+
+.trl-root .trl-search__placeholder {
+    position: absolute;
+    left: 30px;
+    top: 16px;
+    height: 38px;
+    -unity-text-align: middle-left;
+    font-size: 15.5px;
+    color: rgb(124, 124, 123);
+}
+
+.trl-root .trl-side-heading {
+    margin-top: 14px;
+    padding: 8px 18px 6px 18px;
+    font-size: 13.5px;
+    color: rgb(124, 124, 123);
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-SemiBold.ttf");
+}
+
+.trl-root .trl-window .trl-side-item {
+    height: 40px;
+    width: auto;
+    padding: 0 16px 0 15px;
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    border-left-width: 3px;
+    border-left-color: rgba(0, 0, 0, 0);
+    font-size: 16px;
+    -unity-text-align: middle-left;
+    color: rgb(178, 178, 177);
+    background-color: rgba(0, 0, 0, 0);
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-Medium.ttf");
+}
+
+.trl-root .trl-window .trl-side-item:hover {
+    color: rgb(243, 243, 242);
+    background-color: rgba(255, 255, 255, 0.012);
+}
+
+.trl-root .trl-window .trl-side-item--selected,
+.trl-root .trl-window .trl-side-item--selected:hover {
+    color: rgb(243, 243, 242);
+    border-left-color: rgb(255, 255, 255);
+    background-image: url("project://database/Assets/UI/Images/row-lit.png");
+    background-size: 100% 100%;
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-SemiBold.ttf");
+}
+
+.trl-root .trl-side-item__tag {
+    position: absolute;
+    right: 14px;
+    top: 0;
+    bottom: 0;
+    font-size: 12.5px;
+    -unity-text-align: middle-right;
+    color: rgb(108, 108, 107);
+}
+
+.trl-content {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.trl-page {
+    padding: 24px 28px 28px 28px;
+}
+
+.trl-root .trl-page__title {
+    margin-bottom: 14px;
+    font-size: 25px;
+    letter-spacing: -0.5px;
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-Bold.ttf");
+}
+
+.trl-root .trl-heading {
+    margin-top: 10px;
+    margin-bottom: 8px;
+    font-size: 18px;
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-SemiBold.ttf");
+}
+
+.trl-root .trl-subheading {
+    margin-top: 6px;
+    margin-bottom: 6px;
+    font-size: 16px;
+    color: rgb(178, 178, 177);
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-SemiBold.ttf");
+}
+
+.trl-root .trl-label {
+    font-size: 16px;
+    white-space: normal;
+    flex-shrink: 1;
+}
+
+.trl-root .trl-note {
+    margin-bottom: 8px;
+    font-size: 14.5px;
+    color: rgb(150, 150, 149);
+    white-space: normal;
+}
+
+.trl-separator {
+    height: 1px;
+    margin: 18px 0;
+    background-color: rgba(255, 255, 255, 0.022);
+}
+
+.trl-root .trl-window .trl-segment {
+    -unity-text-align: middle-center;
+    height: 36px;
+    margin: 0;
+    padding: 0 16px;
+    border-radius: 0;
+    color: rgb(178, 178, 177);
+    background-color: rgba(0, 0, 0, 0.57);
+    -unity-font-definition: url("project://database/Assets/UI/Fonts/Geist-SemiBold.ttf");
+}
+
+.trl-root .trl-window .trl-segment:hover {
+    color: rgb(243, 243, 242);
+}
+
+.trl-root .trl-window .trl-segment--selected,
+.trl-root .trl-window .trl-segment--selected:hover {
+    color: rgb(25, 25, 25);
+    background-image: url("project://database/Assets/UI/Images/button-white.png");
+    background-size: 100% 100%;
+}
+
+.trl-root .unity-base-text-field__input {
+    min-height: 38px;
+    padding: 0 12px;
+    border-width: 1px;
+    border-radius: 0;
+    border-color: rgb(46, 46, 46);
+    background-color: rgba(0, 0, 0, 0.57);
+    color: rgb(243, 243, 242);
+    font-size: 15.5px;
+    -unity-text-align: middle-left;
+}
+
+.trl-root .unity-base-text-field__input:hover {
+    border-color: rgb(84, 84, 84);
+}
+
+.trl-root .trl-text-field {
+    margin: 0;
+    min-height: 38px;
+}
+
+.trl-root .trl-window .trl-dropdown {
+    width: 320px;
+    height: 38px;
+    margin: 0;
+    padding: 0;
+    font-size: 15.5px;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.trl-root .trl-window .trl-dropdown .unity-base-popup-field__input {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    height: 38px;
+    margin: 0;
+    padding: 0 8px 0 14px;
+    border-width: 1px;
+    border-radius: 0;
+    border-color: rgb(46, 46, 46);
+    background-color: rgba(0, 0, 0, 0.57);
+    color: rgb(243, 243, 242);
+}
+
+.trl-root .trl-window .trl-dropdown .unity-base-popup-field__input:hover {
+    border-color: rgb(84, 84, 84);
+}
+
+.trl-root .trl-window .trl-dropdown .unity-base-popup-field__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+    color: rgb(243, 243, 242);
+}
+
+.trl-root .trl-window .trl-dropdown .unity-base-popup-field__arrow {
+    display: none;
+}
+
+.trl-dropdown-list .unity-base-dropdown__container-inner {
+    padding: 0;
+    border-width: 1px;
+    border-radius: 0;
+    border-color: rgb(70, 70, 70);
+    background-color: rgb(10, 10, 10);
+}
+
+.trl-dropdown-list .unity-base-dropdown__item {
+    min-height: 36px;
+    padding: 0 14px;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.trl-dropdown-list .unity-base-dropdown__item:hover {
+    background-color: rgb(49, 49, 49);
+}
+
+.trl-dropdown-list .unity-base-dropdown__item .unity-base-dropdown__label {
+    font-size: 15.5px;
+    color: rgb(243, 243, 242);
+}
+
+.trl-root .trl-window .unity-toggle {
+    margin: 0;
+    min-height: 24px;
+}
+
+.trl-root .trl-window .unity-toggle .unity-toggle__input {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    flex-grow: 0;
+    width: 48px;
+    height: 25px;
+    min-height: 25px;
+    margin: 0;
+    padding: 0;
+    border-width: 1.5px;
+    border-radius: 13px;
+    border-color: rgb(88, 88, 88);
+    background-color: rgb(12, 12, 12);
+    transition-property: background-color, border-color;
+    transition-duration: 0.14s;
+}
+
+.trl-root .trl-window .unity-toggle .unity-toggle__checkmark {
+    width: 17px;
+    height: 17px;
+    min-width: 17px;
+    margin: 0;
+    border-width: 0;
+    border-radius: 9px;
+    opacity: 1;
+    background-image: none;
+    background-color: rgb(150, 150, 150);
+    translate: 3px 0;
+    transition-property: translate, background-color;
+    transition-duration: 0.14s;
+}
+
+.trl-root .trl-window .unity-toggle:hover .unity-toggle__input {
+    border-color: rgb(170, 170, 170);
+}
+
+.trl-root .trl-window .unity-toggle:checked .unity-toggle__input {
+    border-color: rgb(243, 243, 242);
+    background-color: rgb(243, 243, 242);
+}
+
+.trl-root .trl-window .unity-toggle:checked .unity-toggle__checkmark {
+    background-color: rgb(25, 25, 25);
+    translate: 25px 0;
+}
+
+.trl-root .trl-window .trl-slider {
+    height: 38px;
+    margin: 0;
+    flex-shrink: 1;
+    overflow: visible;
+    font-size: 15px;
+}
+
+.trl-root .trl-window .trl-slider .unity-base-slider__tracker {
+    height: 4px;
+    margin-top: -2px;
+    top: 50%;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgb(96, 96, 96);
+}
+
+.trl-root .trl-window .trl-slider .unity-base-slider__dragger {
+    width: 10px;
+    height: 20px;
+    margin-top: -10px;
+    top: 50%;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgb(243, 243, 242);
+    background-image: none;
+}
+
+.trl-root .trl-window .trl-slider .unity-base-slider__dragger-border {
+    display: none;
+}
+
+.trl-root .trl-window .trl-slider .unity-base-slider__text-field {
+    width: 72px;
+    height: 32px;
+    margin: 0 0 0 14px;
+}
+
+.trl-root .trl-window .trl-slider .unity-base-text-field__input {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 4px;
+    -unity-text-align: middle-center;
+}
+
+.trl-scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.trl-scroll .unity-scroll-view__vertical-scroller {
+    width: 6px;
+    min-width: 6px;
+    margin: 0;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.trl-scroll .unity-scroller__low-button,
+.trl-scroll .unity-scroller__high-button {
+    display: none;
+}
+
+.trl-scroll .unity-scroller__slider {
+    margin: 0;
+    width: 6px;
+    min-width: 6px;
+}
+
+.trl-scroll .unity-scroller .unity-base-slider__tracker {
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.trl-scroll .unity-scroller .unity-base-slider__dragger {
+    left: 0;
+    width: 6px;
+    min-width: 6px;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgb(92, 92, 92);
+}
+
+.trl-scroll .unity-scroller .unity-base-slider__dragger-border {
+    display: none;
+}
+
+.trl-row {
+    min-height: 44px;
+    margin: 0;
+}
+
+.trl-segments {
+    flex-direction: row;
+}
+
+.trl-root .trl-window .trl-slider .unity-base-slider__input {
+    flex-direction: row;
+    align-items: center;
+}

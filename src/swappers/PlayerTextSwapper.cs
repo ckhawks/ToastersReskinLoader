@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using TMPro;
 using UnityEngine;
@@ -14,6 +15,66 @@ public static class PlayerTextSwapper
     static readonly FieldInfo _numberTextField = typeof(PlayerTorso)
         .GetField("numberText",
             BindingFlags.Instance | BindingFlags.NonPublic);
+
+    // Vanilla color and shared font material of every jersey text TRL has touched, so a
+    // runtime disable can hand the lettering back. The game never re-sets either.
+    private sealed class TextState
+    {
+        public Color Color;
+        public Material SharedMaterial;
+    }
+
+    private static readonly Dictionary<TMP_Text, TextState> _originalText = new Dictionary<TMP_Text, TextState>();
+
+    /// <summary>Records a jersey text's vanilla look before TRL first changes it.</summary>
+    internal static void TrackText(TMP_Text text)
+    {
+        if (text == null || _originalText.ContainsKey(text)) return;
+
+        if (_originalText.Count > 0 && _originalText.Count % 64 == 0)
+            PruneDestroyed();
+
+        _originalText[text] = new TextState
+        {
+            Color = text.color,
+            SharedMaterial = text.fontSharedMaterial,
+        };
+    }
+
+    private static void PruneDestroyed()
+    {
+        var dead = new List<TMP_Text>();
+        foreach (var kv in _originalText)
+            if (kv.Key == null) dead.Add(kv.Key);
+        foreach (var t in dead) _originalText.Remove(t);
+    }
+
+    /// <summary>
+    /// Restores every tracked jersey text to its vanilla color and font material (which
+    /// also drops TRL's number outline). Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        foreach (var kv in _originalText)
+        {
+            try
+            {
+                TMP_Text text = kv.Key;
+                if (text == null) continue;
+                text.color = kv.Value.Color;
+                // ApplyNumberOutline gave the text its own material instance via
+                // fontMaterial; pointing it back at the shared one drops the outline.
+                // TMP frees the orphaned instance when the text is destroyed.
+                if (kv.Value.SharedMaterial != null && text.fontSharedMaterial != kv.Value.SharedMaterial)
+                    text.fontSharedMaterial = kv.Value.SharedMaterial;
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"Error restoring jersey text: {e.Message}");
+            }
+        }
+        _originalText.Clear();
+    }
 
     public static void SetPlayerTextColors(Player player)
     {
@@ -72,11 +133,13 @@ public static class PlayerTextSwapper
 
             if (usernameText != null)
             {
+                TrackText(usernameText);
                 usernameText.color = textColor;
             }
 
             if (numberText != null)
             {
+                TrackText(numberText);
                 numberText.color = textColor;
                 ApplyNumberOutline(numberText, outlineColor, outlineWidth);
             }
@@ -96,6 +159,7 @@ public static class PlayerTextSwapper
     {
         try
         {
+            TrackText(text);
             var mat = text.fontMaterial;
             if (mat == null) return;
             if (mat.HasProperty(ShaderUtilities.ID_OutlineColor))

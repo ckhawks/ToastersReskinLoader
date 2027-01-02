@@ -28,9 +28,26 @@ public static class EmoteQuickChatMenu
         EmoteFeed.SetsChanged += OnSetsChanged;
     }
 
+    // Puts the open menu's rows back to their plain :name: text, so they
+    // don't keep <sprite> tags for an atlas that is about to be destroyed.
+    // Must run before the atlas is destroyed. Idempotent.
     public static void Teardown()
     {
         EmoteFeed.SetsChanged -= OnSetsChanged;
+        foreach (var (label, raw) in rows)
+        {
+            try
+            {
+                if (label != null && label.text != raw)
+                {
+                    label.text = raw;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.LogError($"[Emotes] Restoring a quick chat row failed: {e.Message}");
+            }
+        }
         rows.Clear();
     }
 

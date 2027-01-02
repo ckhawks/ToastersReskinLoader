@@ -27,6 +27,11 @@ namespace ToasterReskinLoader
             originalHeadTextures.Clear();
         }
 
+        // Runtime disable. The materials these snapshots describe are reverted by
+        // RuntimeRevert (SwapperUtils records them); this only drops the stale caches so
+        // a later re-enable captures fresh originals.
+        public static void Teardown() => ClearLegPadCache();
+
         private static PlayerMesh GetPlayerMesh(LockerRoomPlayer instance)
         {
             return (PlayerMesh)_playerMeshField?.GetValue(instance);

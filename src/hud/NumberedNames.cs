@@ -78,8 +78,21 @@ internal static class NumberedNames
     // UIChat.UpdateChatMessageRow Postfix, which runs again on every chat
     // repaint. Keyed by the ChatMessage instance (UIChat keys its rows by
     // reference too); entries go away with the message.
-    private static readonly ConditionalWeakTable<ChatMessage, Player> _messagePlayers =
+    // Not readonly: Teardown swaps in an empty table (net4.8's ConditionalWeakTable has
+    // no Clear).
+    private static ConditionalWeakTable<ChatMessage, Player> _messagePlayers =
         new ConditionalWeakTable<ChatMessage, Player>();
+
+    // Plugin-disable revert. Forgets every remembered message and asks the chat to repaint,
+    // so vanilla UpdateChatMessageRow rewrites each row's label from its ChatMessage without
+    // our "#NN " row fix-up. System messages whose Content we already rewrote keep the
+    // number: that text is the message itself and the original isn't kept.
+    public static void Teardown()
+    {
+        _messagePlayers = new ConditionalWeakTable<ChatMessage, Player>();
+        try { ChatViewLocator.MarkDirty(ChatViewLocator.Chat); }
+        catch (Exception e) { Debug.LogWarning("[QoL] numbered chat names teardown failed: " + e.Message); }
+    }
 
     private static void Remember(ChatMessage chatMessage, Player player)
     {

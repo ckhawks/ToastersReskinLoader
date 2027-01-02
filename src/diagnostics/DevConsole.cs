@@ -87,6 +87,23 @@ public sealed class DevConsole : MonoBehaviour
         return host.AddComponent<DevConsole>();
     }
 
+    // Closes the console, removes its panel from the UI tree and destroys the
+    // component, for Plugin.OnDisable. Run it BEFORE TickDriver.Teardown
+    // (which destroys the host GameObject only at the end of the frame).
+    // Order relative to harmony.UnpatchSelf does not matter. Idempotent.
+    public static void Teardown()
+    {
+        var inst = Instance;
+        Instance = null;
+        if (inst == null) return;
+        try { inst.Close(); }
+        catch { }
+        try { inst.DetachUI(); }
+        catch { }
+        try { Destroy(inst); }
+        catch { }
+    }
+
     private void Awake()
     {
         Instance = this;

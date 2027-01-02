@@ -57,6 +57,62 @@ public static class ArenaVisualsToggle
         public float originalVolume = 1.0f;
     }
 
+    // True once ApplyState/ApplyPartial swapped RenderSettings.skybox.
+    private static bool _skyboxSwapped;
+
+    // Original emission state of particle systems ApplyPartial changed.
+    private static readonly System.Collections.Generic.Dictionary<ParticleSystem, bool> _particleEmission =
+        new System.Collections.Generic.Dictionary<ParticleSystem, bool>();
+
+    /// <summary>
+    /// Runtime disable: undoes ApplyPartial (skybox, particle emission, ambient volume;
+    /// renderer and light toggles are reverted by RuntimeRevert) and resets statics.
+    /// Arena objects destroyed by ApplyState's full blackout cannot be brought back
+    /// until the scene reloads. Idempotent.
+    /// </summary>
+    public static void Teardown()
+    {
+        try
+        {
+            if (_skyboxSwapped && _originalSkybox != null)
+            {
+                RenderSettings.skybox = _originalSkybox;
+                DynamicGI.UpdateEnvironment();
+            }
+        }
+        catch (Exception e) { Debug.LogError("[PPKB/Arena] Teardown skybox restore failed: " + e); }
+
+        foreach (var kv in _particleEmission)
+        {
+            try
+            {
+                if (kv.Key == null) continue;
+                var em = kv.Key.emission;
+                em.enabled = kv.Value;
+                if (kv.Value && !kv.Key.isPlaying) kv.Key.Play();
+            }
+            catch (Exception e) { Debug.LogError("[PPKB/Arena] Teardown particle restore failed: " + e); }
+        }
+        _particleEmission.Clear();
+
+        try
+        {
+            foreach (var tracker in UnityEngine.Object.FindObjectsByType<AudioVolumeTracker>(FindObjectsInactive.Include))
+            {
+                if (tracker == null) continue;
+                var audio = tracker.GetComponent<AudioSource>();
+                if (audio != null) audio.volume = tracker.originalVolume;
+                UnityEngine.Object.Destroy(tracker);
+            }
+        }
+        catch (Exception e) { Debug.LogError("[PPKB/Arena] Teardown audio restore failed: " + e); }
+
+        _skyboxSwapped = false;
+        _originalSkybox = null;
+        _baseGameSkybox = null;
+        _cachedArenaRoot = null;
+    }
+
     public static void ApplyState(SettingsConfig cfg)
     {
         if (cfg == null) return;
@@ -128,6 +184,7 @@ public static class ArenaVisualsToggle
             }
 
             RenderSettings.skybox = _baseGameSkybox;
+            _skyboxSwapped = true;
             DynamicGI.UpdateEnvironment();
         }
         catch (Exception e) { Debug.LogError("[PPKB/Arena] ApplyState full-disable failed: " + e); }
@@ -175,6 +232,7 @@ public static class ArenaVisualsToggle
             foreach (var r in renderers)
             {
                 if (cfg.disableArenaProps && !IsArenaSceneryTransform(r.transform)) continue;
+                RuntimeRevert.TrackRendererEnabled(r);
                 r.enabled = !cfg.disableArenaProps;
             }
 
@@ -182,6 +240,7 @@ public static class ArenaVisualsToggle
             foreach (var l in lights)
             {
                 if (cfg.disableArenaLights && !IsArenaSceneryTransform(l.transform)) continue;
+                RuntimeRevert.TrackBehaviourEnabled(l);
                 l.enabled = !cfg.disableArenaLights;
             }
 
@@ -201,6 +260,7 @@ public static class ArenaVisualsToggle
                     }
                 }
                 RenderSettings.skybox = _baseGameSkybox;
+                _skyboxSwapped = true;
                 DynamicGI.UpdateEnvironment();
             }
             else if (_originalSkybox != null)
@@ -213,6 +273,8 @@ public static class ArenaVisualsToggle
             foreach (var ps in particles)
             {
                 if (cfg.disableArenaParticles && !IsArenaSceneryTransform(ps.transform)) continue;
+                if (!_particleEmission.ContainsKey(ps))
+                    _particleEmission[ps] = ps.emission.enabled;
                 if (cfg.disableArenaParticles)
                 {
                     if (ps.isPlaying) { ps.Stop(); ps.Clear(); }

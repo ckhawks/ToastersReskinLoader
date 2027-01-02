@@ -40,10 +40,14 @@ public static class RichPresenceIpFix
         IsEnabled = true;
     }
 
+    // Also the Plugin.OnDisable teardown entry point; owns its own Harmony
+    // instance. The presence keys already rewritten stay until vanilla next
+    // sets its presence (any phase / team / score change). Idempotent.
     public static void Disable()
     {
         if (!IsEnabled) return;
-        _harmony.UnpatchSelf();
+        try { _harmony.UnpatchSelf(); }
+        catch (Exception ex) { Plugin.LogError($"Rich-presence IP fix unpatch failed: {ex.Message}"); }
         IsEnabled = false;
     }
 

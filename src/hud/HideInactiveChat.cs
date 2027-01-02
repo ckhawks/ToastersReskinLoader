@@ -118,6 +118,28 @@ internal static class HideInactiveChat
         catch { }
     }
 
+    // Plugin-disable revert: hands the chat container's display and every row's opacity
+    // back to the game's USS (the game sets neither inline), and clears the snap window.
+    public static void Teardown()
+    {
+        try
+        {
+            var chat = GetChat();
+            var container = GetChatContainer(chat);
+            if (container != null) container.style.display = StyleKeyword.Null;
+
+            foreach (var message in GetUIChatMessages(chat))
+            {
+                var lbl = message?.VisualElement?.Q<Label>();
+                if (lbl != null) lbl.style.opacity = StyleKeyword.Null;
+            }
+        }
+        catch (Exception e) { Debug.LogWarning("[QoL] hide-inactive-chat teardown failed: " + e.Message); }
+
+        _chatWasHidden = false;
+        _snapUntilUnscaledTime = 0f;
+    }
+
     // ─────────────────────── visual styling ──────────────────────────────
 
     // Visual toggles per the QoL settings page:

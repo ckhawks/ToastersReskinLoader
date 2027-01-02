@@ -52,6 +52,30 @@ internal static class RefreshVisibleServers
     private static int _waveTotal;
     private static int _waveDone;
 
+    // Cancels the in-flight wave on Teardown so no late result is raised as a
+    // ServerPreviewReceived after the plugin is disabled.
+    private static CancellationTokenSource _waveCts;
+
+    // Removes the injected button and stops a running wave, for
+    // Plugin.OnDisable. Order relative to harmony.UnpatchSelf does not
+    // matter (the patches only (re)inject the button, and the browser is
+    // re-sorted by ServerBrowserSort.Teardown). Idempotent.
+    internal static void Teardown()
+    {
+        var cts = _waveCts;
+        _waveCts = null;
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { }
+        }
+        try { _button?.RemoveFromHierarchy(); } catch { }
+        _button = null;
+        _browser = null;
+        Interlocked.Exchange(ref _waveRunning, 0);
+        Interlocked.Exchange(ref _waveTotal, 0);
+        Interlocked.Exchange(ref _waveDone, 0);
+    }
+
     // ── Injection ───────────────────────────────────────────────────────────
 
     [HarmonyPatch(typeof(UIServerBrowser), "Initialize")]
@@ -172,7 +196,9 @@ internal static class RefreshVisibleServers
             Interlocked.Exchange(ref _waveDone, 0);
             SetButtonBusy(0, visible.Count);
 
-            StartWave(visible, concurrency);
+            var cts = new CancellationTokenSource();
+            _waveCts = cts;
+            StartWave(visible, concurrency, cts.Token);
         }
         catch (Exception e)
         {
@@ -197,7 +223,7 @@ internal static class RefreshVisibleServers
         return result;
     }
 
-    private static void StartWave(List<EndPoint> endpoints, int concurrency)
+    private static void StartWave(List<EndPoint> endpoints, int concurrency, CancellationToken token)
     {
         var snapshot = endpoints.ToArray();
         Task.Run(async () =>
@@ -205,27 +231,30 @@ internal static class RefreshVisibleServers
             try
             {
                 await TaskUtils.RunConcurrentlyAsync(snapshot, concurrency,
-                    ep => PingOneAsync(ep), CancellationToken.None).ConfigureAwait(false);
+                    ep => PingOneAsync(ep, token), token).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) { }
             catch (Exception e) { Plugin.LogError($"RefreshVisibleServers: ping wave failed: {e}"); }
-            finally { FinishWave(); }
+            finally { FinishWave(token); }
         });
     }
 
     // One server's ping. Every improved sample and the final failure are
     // handed to the browser as a vanilla ServerPreviewReceived on the main
     // thread; it ignores endpoints a concurrent full refresh has removed.
-    private static async Task PingOneAsync(EndPoint ep)
+    private static async Task PingOneAsync(EndPoint ep, CancellationToken token)
     {
+        if (token.IsCancellationRequested) return;
         try
         {
             bool ok = await ServerPinger.PingAsync(ep, data =>
             {
                 var dataCapture = data;
-                MainThread.Run(() => RaisePreview(ep, dataCapture));
-            }, CancellationToken.None).ConfigureAwait(false);
-            if (!ok) MainThread.Run(() => RaisePreview(ep, null));
+                MainThread.Run(() => RaisePreview(ep, dataCapture, token));
+            }, token).ConfigureAwait(false);
+            if (!ok) MainThread.Run(() => RaisePreview(ep, null, token));
         }
+        catch (OperationCanceledException) { }
         catch (Exception e) { Plugin.LogError($"RefreshVisibleServers: ping {ep} threw: {e.Message}"); }
         finally
         {
@@ -233,20 +262,26 @@ internal static class RefreshVisibleServers
             int done = Interlocked.Increment(ref _waveDone);
             if (done > total) done = total;
             int doneCapture = done;
-            MainThread.Run(() => SetButtonBusy(doneCapture, total));
+            if (!token.IsCancellationRequested)
+                MainThread.Run(() => SetButtonBusy(doneCapture, total));
         }
     }
 
-    private static void RaisePreview(EndPoint ep, ServerPreviewData data)
+    private static void RaisePreview(EndPoint ep, ServerPreviewData data, CancellationToken token)
     {
+        // Checked on the main thread: a result queued just before Teardown
+        // must not reach the browser afterwards.
+        if (token.IsCancellationRequested) return;
         try { EventManager.Trigger(new ServerPreviewReceived(ep, data)); }
         catch (Exception e) { Plugin.LogError($"RefreshVisibleServers: preview apply failed: {e.Message}"); }
     }
 
-    private static void FinishWave()
+    private static void FinishWave(CancellationToken token)
     {
         MainThread.Run(() =>
         {
+            // Teardown already reset the wave state and removed the button.
+            if (token.IsCancellationRequested) return;
             try
             {
                 // Vanilla debounces its sort after each preview; settle it now
@@ -263,6 +298,9 @@ internal static class RefreshVisibleServers
             {
                 RestoreButton();
                 Interlocked.Exchange(ref _waveRunning, 0);
+                var cts = _waveCts;
+                _waveCts = null;
+                try { cts?.Dispose(); } catch { }
             }
         });
     }

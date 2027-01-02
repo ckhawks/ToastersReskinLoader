@@ -113,6 +113,10 @@ public static class StickSwapper
     {
         Plugin.LogDebug($"Swapping stick shader from '{material.shader.name}' to URP/Lit");
 
+        // Locker room sticks are not reset by the game on a runtime disable for the
+        // role that isn't showing, so record the vanilla material to put it back.
+        RuntimeRevert.TrackMaterial(material);
+
         // Swap the shader to URP Lit to completely remove holographic/iridescent
         // effects baked into the vanilla Shader Graph. The old code replaced the
         // entire material from stickMaterialMap; swapping the shader achieves the

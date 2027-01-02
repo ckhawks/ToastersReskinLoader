@@ -138,12 +138,12 @@ public static class GenderSwapper
     {
         if (spawnedTorsos.TryGetValue(key, out var torso))
         {
-            if (torso != null) UnityEngine.Object.Destroy(torso);
+            DestroyReplacement(torso);
             spawnedTorsos.Remove(key);
         }
         if (spawnedGroins.TryGetValue(key, out var groin))
         {
-            if (groin != null) UnityEngine.Object.Destroy(groin);
+            DestroyReplacement(groin);
             spawnedGroins.Remove(key);
         }
     }
@@ -191,6 +191,11 @@ public static class GenderSwapper
         MeshRenderer origGroinRenderer = groinChild.GetComponent<MeshRenderer>();
 
         DestroyForPlayer(key);
+
+        // The originals are hidden while a female body is shown; record their vanilla
+        // state so a runtime disable can show them again.
+        RuntimeRevert.TrackRendererEnabled(origTorsoRenderer);
+        RuntimeRevert.TrackRendererEnabled(origGroinRenderer);
 
         if (female)
         {
@@ -290,6 +295,7 @@ public static class GenderSwapper
 
             foreach (var mat in renderer.materials)
             {
+                RuntimeRevert.TrackMaterial(mat);
                 mat.color = color;
                 if (mat.HasProperty("_BaseColor"))
                     mat.SetColor("_BaseColor", color);
@@ -413,12 +419,12 @@ public static class GenderSwapper
     {
         if (spawnedTorsos.TryGetValue(clientId, out GameObject torso))
         {
-            if (torso != null) UnityEngine.Object.Destroy(torso);
+            DestroyReplacement(torso);
             spawnedTorsos.Remove(clientId);
         }
         if (spawnedGroins.TryGetValue(clientId, out GameObject groin))
         {
-            if (groin != null) UnityEngine.Object.Destroy(groin);
+            DestroyReplacement(groin);
             spawnedGroins.Remove(clientId);
         }
     }
@@ -453,24 +459,56 @@ public static class GenderSwapper
     {
         // Destroy all spawned replacements
         foreach (var torso in spawnedTorsos.Values)
-            if (torso != null) UnityEngine.Object.Destroy(torso);
+            DestroyReplacement(torso);
         foreach (var groin in spawnedGroins.Values)
-            if (groin != null) UnityEngine.Object.Destroy(groin);
+            DestroyReplacement(groin);
         spawnedTorsos.Clear();
         spawnedGroins.Clear();
     }
 
+    // A replacement owns a smoothed mesh copy (SpawnReplacement) that is not freed with
+    // the GameObject. Its materials are NOT destroyed: they are the very instances of the
+    // original torso/groin renderer (shared by the materials copy), which stays in use.
+    private static void DestroyReplacement(GameObject replacement)
+    {
+        if (replacement == null) return;
+        try
+        {
+            foreach (var mf in replacement.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var mesh = mf.sharedMesh;
+                if (mesh != null && mesh.name.EndsWith("(Clone)", StringComparison.Ordinal))
+                    UnityEngine.Object.Destroy(mesh);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogDebug($"[Gender] Freeing replacement assets failed: {ex.Message}");
+        }
+        UnityEngine.Object.Destroy(replacement);
+    }
+
+    /// <summary>
+    /// Full teardown for a runtime disable, called from SwapperManager.Destroy:
+    /// destroys every replacement body and unloads the bundle. The vanilla torso/groin
+    /// renderers hidden behind a female body are shown again by RuntimeRevert.RevertAll.
+    /// Idempotent; Initialize() can run again afterwards.
+    /// </summary>
     public static void Cleanup()
     {
-        ClearCache();
+        try { ClearCache(); }
+        catch (Exception ex) { Plugin.LogError($"[Gender] Clearing replacements failed: {ex.Message}"); }
+
         if (genderBundle != null)
         {
-            genderBundle.Unload(false);
+            // Every instance is gone above, so the loaded assets can go too.
+            genderBundle.Unload(true);
             genderBundle = null;
         }
         femaleTorsoPrefab = null;
         maleTorsoPrefab = null;
         femaleGroinPrefab = null;
         loadFailed = false;
+        _warnedMeshNotReadable = false;
     }
 }

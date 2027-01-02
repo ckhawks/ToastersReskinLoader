@@ -27,6 +27,12 @@ internal static class ChatViewLocator
         }
     }
 
+    // Forgets the cached chat view (plugin disable), so a re-enable looks it up fresh.
+    public static void Reset()
+    {
+        _chat = null;
+    }
+
     // Called from the UIChat.Initialize postfix so the lookup never has to scan.
     public static void Remember(UIChat chat)
     {

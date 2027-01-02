@@ -34,12 +34,15 @@ public static class AutoConnectMatchmaking
         Plugin.Log("[AutoConnectMatchmaking] Enabled");
     }
 
+    // Also the Plugin.OnDisable teardown entry point. Idempotent; order
+    // relative to harmony.UnpatchSelf does not matter.
     public static void Disable()
     {
+        _firedForMatchId = null;
         if (!_subscribed) return;
         _subscribed = false;
-        EventManager.Unsubscribe<MatchmakingStateChanged>(OnMatchmakingStateChanged);
-        _firedForMatchId = null;
+        try { EventManager.Unsubscribe<MatchmakingStateChanged>(OnMatchmakingStateChanged); }
+        catch (Exception ex) { Plugin.LogError($"[AutoConnectMatchmaking] unsubscribe failed: {ex.Message}"); }
         Plugin.Log("[AutoConnectMatchmaking] Disabled");
     }
 

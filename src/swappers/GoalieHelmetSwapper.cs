@@ -13,6 +13,9 @@ namespace ToasterReskinLoader.swappers
             new Dictionary<(PlayerTeam, ulong, string), SwapperUtils.MaterialSnapshot>();
 
         public static void ClearHelmetCache() => originalTextures.Clear();
+
+        // Material state is reverted by RuntimeRevert; this only drops the cache.
+        public static void Teardown() => originalTextures.Clear();
         
         // Gets the Renderer for a specific part of goalie headgear
         private static Renderer GetHeadgearRenderer(PlayerHead playerHead, string part)
@@ -196,18 +199,19 @@ namespace ToasterReskinLoader.swappers
             }
 
             // Cage only has color, no texture
+            RuntimeRevert.TrackMaterial(cageRenderer.material);
             if (team == PlayerTeam.Blue)
             {
                 Color currentColor = cageRenderer.material.color;
                 Color newColor = ReskinProfileManager.currentProfile.blueGoalieCageColor;
-                Plugin.Log($"Changing blue cage color from {currentColor} to {newColor}");
+                Plugin.LogDebug($"Changing blue cage color from {currentColor} to {newColor}");
                 cageRenderer.material.color = newColor;
             }
             else // Red
             {
                 Color currentColor = cageRenderer.material.color;
                 Color newColor = ReskinProfileManager.currentProfile.redGoalieCageColor;
-                Plugin.Log($"Changing red cage color from {currentColor} to {newColor}");
+                Plugin.LogDebug($"Changing red cage color from {currentColor} to {newColor}");
                 cageRenderer.material.color = newColor;
             }
         }

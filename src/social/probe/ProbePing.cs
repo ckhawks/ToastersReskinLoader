@@ -20,11 +20,18 @@ public static class ProbePing
         Plugin.Log("ProbePing enabled.");
     }
 
+    // Also the Plugin.OnDisable teardown entry point. A sweep already in
+    // flight finishes on its own (the game's 5s probe deadline), but its
+    // results no longer reach anything: the panel unsubscribed from
+    // ProbePinger in Destroy. Order relative to harmony.UnpatchSelf does not
+    // matter (no patches). Idempotent.
     public static void Disable()
     {
         if (!IsEnabled) return;
-        ProbePanelController.Shutdown();
-        ProbeCache.Shutdown();
+        try { ProbePanelController.Shutdown(); }
+        catch (System.Exception e) { Plugin.LogError($"ProbePing panel shutdown failed: {e.Message}"); }
+        try { ProbeCache.Shutdown(); }
+        catch (System.Exception e) { Plugin.LogError($"ProbePing cache shutdown failed: {e.Message}"); }
         IsEnabled = false;
         Plugin.Log("ProbePing disabled.");
     }

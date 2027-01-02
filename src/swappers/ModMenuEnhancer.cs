@@ -45,6 +45,104 @@ namespace ToasterReskinLoader.swappers
             EventManager.Subscribe<UINavigationChanged>(OnUINavigationChanged);
         }
 
+        // Reverts everything this class did to the Mods menu, for plugin disable. Removes the
+        // header / content / footer controls, unsubscribes, resets every static, and has UIMods
+        // rebuild its rows from the vanilla template: our row edits (reparented toggle chip,
+        // hidden title link, absolute statistics, inline sizes, injected title / stats / button
+        // rows) are too many to undo one by one, and a fresh row is exactly vanilla.
+        //
+        // The user normally disables TRL from this very menu, i.e. from inside the toggle's
+        // change event on one of these rows, so the row rebuild is deferred to the menu's next
+        // scheduler tick instead of tearing the rows out under the event that is dispatching.
+        // By then Harmony has been unpatched, so the rebuilt rows are not re-enhanced.
+        public static void Teardown()
+        {
+            if (eventsRegistered)
+            {
+                try { EventManager.Unsubscribe<UINavigationChanged>(OnUINavigationChanged); }
+                catch (Exception e) { ToasterReskinLoader.Plugin.LogError($"[ModMenuEnhancer] Unsubscribe failed: {e}"); }
+                eventsRegistered = false;
+            }
+
+            RemoveInjected(searchContainer);
+            RemoveInjected(tabRow);
+            RemoveInjected(restartBanner);
+            RemoveInjected(updatesBanner);
+            RemoveInjected(footerLeft);
+            RemoveInjected(batchCheckBtn);
+            RemoveInjected(batchStatusLabel);
+
+            UIMods uiMods = currentUIMods;
+            if (uiMods == null)
+            {
+                try { uiMods = UITools.GetView<UIMods>(); }
+                catch { uiMods = null; }
+            }
+
+            searchContainer = null;
+            tabRow = null;
+            footerLeft = null;
+            restartBanner = null;
+            updatesBanner = null;
+            updatesBannerLabel = null;
+            batchCheckBtn = null;
+            batchStatusLabel = null;
+            batchCheckInProgress = false;
+            searchField = null;
+            enabledTab = null;
+            allTab = null;
+            pluginsTab = null;
+            resourceTab = null;
+            sortButton = null;
+            currentUIMods = null;
+            injectedInto = null;
+            pendingShow = false;
+            activeFilter = "enabled";
+            sortMode = "alpha";
+            allEntries.Clear();
+            diskScanPending.Clear();
+
+            if (uiMods != null && uiMods.IsInitialized)
+                ScheduleRowRebuild(uiMods);
+        }
+
+        private static void RemoveInjected(VisualElement element)
+        {
+            if (element == null) return;
+            try { element.RemoveFromHierarchy(); }
+            catch (Exception e) { ToasterReskinLoader.Plugin.LogError($"[ModMenuEnhancer] Removing injected element failed: {e}"); }
+        }
+
+        private static readonly MethodInfo _markDirtyMethod =
+            AccessTools.Method(typeof(UIView), "MarkDirty");
+
+        private static void ScheduleRowRebuild(UIMods uiMods)
+        {
+            var modsList = _modsListField?.GetValue(uiMods) as VisualElement;
+            if (modsList != null && modsList.panel != null)
+                modsList.schedule.Execute(() => RebuildRows(uiMods));
+            else
+                RebuildRows(uiMods);
+        }
+
+        // Drops every row (KeyedElementList.Clear removes them from the list) and marks the
+        // view dirty; its next Render reconciles against ModManager and creates fresh rows in
+        // their natural order, which also undoes the filter's detaching and re-sorting.
+        private static void RebuildRows(UIMods uiMods)
+        {
+            try
+            {
+                if (uiMods == null) return;
+                (_pluginRowsField?.GetValue(uiMods) as KeyedElementList<global::Plugin>)?.Clear();
+                (_modRowsField?.GetValue(uiMods) as KeyedElementList<Mod>)?.Clear();
+                _markDirtyMethod?.Invoke(uiMods, null);
+            }
+            catch (Exception e)
+            {
+                ToasterReskinLoader.Plugin.LogError($"[ModMenuEnhancer] Rebuilding the mod rows failed: {e}");
+            }
+        }
+
         // UIMods has no Show() any more; it becomes visible when the navigation screen is
         // Mods. Its rows are only built in the Render() that follows, so the per-open reset
         // waits for the UIMods.Render postfix.
@@ -67,6 +165,11 @@ namespace ToasterReskinLoader.swappers
         private static VisualElement injectedInto;
 
         private static Button enabledTab, allTab, pluginsTab, resourceTab;
+        // Containers injected into the vanilla header / content / footer, kept so Teardown
+        // can take them out again.
+        private static VisualElement searchContainer;
+        private static VisualElement tabRow;
+        private static VisualElement footerLeft;
         private static Button sortButton;
         private static VisualElement restartBanner;
         private static VisualElement updatesBanner;
@@ -460,7 +563,7 @@ namespace ToasterReskinLoader.swappers
             sortMode = "alpha";
 
             // ── Search field — in header, before close button ──
-            var searchContainer = new VisualElement();
+            searchContainer = new VisualElement();
             searchContainer.style.flexDirection = FlexDirection.Row;
             searchContainer.style.alignItems = Align.Center;
             searchContainer.style.flexGrow = 1;
@@ -529,7 +632,7 @@ namespace ToasterReskinLoader.swappers
             }
 
             // ── Tab buttons + sort toggle — inside Content, above ScrollView ──
-            var tabRow = new VisualElement();
+            tabRow = new VisualElement();
             tabRow.style.flexDirection = FlexDirection.Row;
             tabRow.style.marginBottom = 8;
             tabRow.style.marginTop = 4;
@@ -616,7 +719,7 @@ namespace ToasterReskinLoader.swappers
             if (footer != null)
             {
 
-                var footerLeft = new VisualElement();
+                footerLeft = new VisualElement();
                 footerLeft.style.flexDirection = FlexDirection.Row;
                 footerLeft.style.flexGrow = 1;
                 footerLeft.style.alignItems = Align.Center;
@@ -2020,6 +2123,8 @@ namespace ToasterReskinLoader.swappers
             WorkshopUpdateChecker.CheckAll(results =>
             {
                 batchCheckInProgress = false;
+                // Torn down (plugin disabled) while Steam was answering: nothing to update.
+                if (batchCheckBtn == null) return;
                 batchCheckBtn.SetEnabled(true);
                 batchCheckBtn.text = "CHECK FOR UPDATES";
 

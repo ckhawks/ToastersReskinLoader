@@ -68,6 +68,28 @@ internal static class ScoreboardServerName
         }
     }
 
+    // Plugin-disable revert. Clearing the key makes any in-flight preview fetch drop its
+    // result (FetchFullName / ApplyIfCurrent compare keys), and the scoreboard repaint has
+    // vanilla StyleServer write the replicated name back into the title.
+    public static void Teardown()
+    {
+        lock (Gate)
+        {
+            _key = null;
+            _fullName = null;
+            _state = FetchState.Failed;
+        }
+        _window = null;
+
+        try
+        {
+            var ui = GameSingleton<UIManager>.Instance;
+            var scoreboard = ui != null ? ui.GetComponent<UIScoreboard>() : null;
+            if (scoreboard != null) AccessTools.Method(typeof(UIView), "MarkDirty")?.Invoke(scoreboard, null);
+        }
+        catch (Exception e) { Plugin.LogWarning("[QoL] ScoreboardServerName repaint failed: " + e.Message); }
+    }
+
     private static void OnStyleServer(UIScoreboard scoreboard)
     {
         if (SettingsManager.HideServerIdentity) return;

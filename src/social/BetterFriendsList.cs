@@ -217,11 +217,16 @@ public static class BetterFriendsList
         rows.Sort(FriendsListHelper.CompareFriends);
     }
 
+    // Also the Plugin.OnDisable teardown entry point: owns its own Harmony
+    // instance, so order relative to the main harmony.UnpatchSelf does not
+    // matter. Idempotent.
     public static void Disable()
     {
         if (!IsEnabled) return;
-        _harmony.UnpatchSelf();
-        _richPresenceCallback?.Unregister();
+        try { _harmony.UnpatchSelf(); }
+        catch (Exception ex) { Plugin.LogError($"BFL unpatch failed: {ex.Message}"); }
+        try { _richPresenceCallback?.Dispose(); }
+        catch (Exception ex) { Plugin.LogError($"BFL callback dispose failed: {ex.Message}"); }
         _richPresenceCallback = null;
         lock (_dirtyFriendIds)
             _dirtyFriendIds.Clear();
@@ -244,6 +249,7 @@ public static class BetterFriendsList
         {
             Plugin.LogError($"BFL vanilla rebuild on disable failed: {ex.Message}");
         }
+        FriendsListHelper.ResetState();
     }
 
     internal static void MarkDirty(UIFriends view)
@@ -454,6 +460,30 @@ public static class FriendsListHelper
     // Persisted across renders so Steam state changes don't drop the filter.
     private static string _searchFilter = "";
 
+    // The FRIENDS title row we switch to a row layout for the search field,
+    // with its inline styles from before, so RemoveSearchField can put the
+    // vanilla layout back.
+    private static VisualElement _restyledTitleHost;
+    private static StyleEnum<FlexDirection> _titleHostFlexDirection;
+    private static StyleEnum<Align> _titleHostAlignItems;
+
+    // Resets every static this helper keeps, for BetterFriendsList.Disable,
+    // so a later Enable starts from a clean slate.
+    internal static void ResetState()
+    {
+        _searchFilter = "";
+        _refreshInProgress = false;
+        _lastFetchAt = -999f;
+        FriendsPanelVisible = false;
+        FriendInfoCache.Clear();
+        lock (_serverCache)
+        {
+            _serverCache.Clear();
+            _portToEndpointKey.Clear();
+        }
+        RemoveDimOverlay();
+    }
+
     internal static void EnsureSearchField(VisualElement friendsList)
     {
         if (friendsList == null) return;
@@ -544,6 +574,12 @@ public static class FriendsListHelper
             // The host might be column-laid-out by vanilla; force it to row so
             // the search container sits next to the FRIENDS label instead of
             // dropping below it. Keep cross-axis centered to vertically align.
+            if (_restyledTitleHost != titleHost)
+            {
+                _restyledTitleHost = titleHost;
+                _titleHostFlexDirection = titleHost.style.flexDirection;
+                _titleHostAlignItems = titleHost.style.alignItems;
+            }
             titleHost.style.flexDirection = FlexDirection.Row;
             titleHost.style.alignItems = Align.Center;
             int titleIdx = titleHost.IndexOf(titleLabel);
@@ -563,6 +599,16 @@ public static class FriendsListHelper
             view?.View?.Q<VisualElement>(SearchContainerName)?.RemoveFromHierarchy();
         }
         catch { }
+        try
+        {
+            if (_restyledTitleHost != null)
+            {
+                _restyledTitleHost.style.flexDirection = _titleHostFlexDirection;
+                _restyledTitleHost.style.alignItems = _titleHostAlignItems;
+            }
+        }
+        catch { }
+        _restyledTitleHost = null;
     }
 
     internal static void ApplyFilter(VisualElement friendsList)
@@ -674,6 +720,10 @@ public static class FriendsListHelper
         ServerNameFetcher.FetchServerNames((results) =>
         {
             _refreshInProgress = false;
+            // The feature was turned off (or the plugin disabled) while the
+            // pings were out; don't repopulate state Disable just cleared.
+            if (!BetterFriendsList.IsEnabled)
+                return;
 
             lock (_serverCache)
             {

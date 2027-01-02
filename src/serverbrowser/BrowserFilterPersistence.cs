@@ -29,6 +29,60 @@ internal static class BrowserFilterPersistence
     // guard keys on a control.
     private static TextField _hookedFor;
 
+    // The controls we hooked and the exact delegates we attached, so
+    // Teardown can detach them. Without that, the vanilla controls would
+    // keep writing filter edits into the TRL config after the plugin is
+    // disabled.
+    private static UI.CurvedSlider _hookedMaxPing;
+    private static Toggle _hookedShowFull;
+    private static Toggle _hookedShowEmpty;
+    private static Toggle _hookedShowPwd;
+    private static Toggle _hookedShowModded;
+    private static Toggle _hookedShowUnreach;
+
+    private static readonly EventCallback<ChangeEvent<string>> OnSearchChanged =
+        ev => Save(c => c.browserSearch = ev.newValue ?? "");
+    private static readonly Action<int> OnMaxPingChanged =
+        v => Save(c => c.browserMaxPing = v);
+    private static readonly EventCallback<ChangeEvent<bool>> OnShowFullChanged =
+        ev => Save(c => c.browserShowFull = ev.newValue);
+    private static readonly EventCallback<ChangeEvent<bool>> OnShowEmptyChanged =
+        ev => Save(c => c.browserShowEmpty = ev.newValue);
+    private static readonly EventCallback<ChangeEvent<bool>> OnShowPwdChanged =
+        ev => Save(c => c.browserShowLocked = ev.newValue);
+    private static readonly EventCallback<ChangeEvent<bool>> OnShowModdedChanged =
+        ev => Save(c => c.browserShowModded = ev.newValue);
+    private static readonly EventCallback<ChangeEvent<bool>> OnShowUnreachChanged =
+        ev => Save(c => c.browserShowUnreachable = ev.newValue);
+
+    // Detaches the save callbacks from the vanilla filter controls, for
+    // Plugin.OnDisable. The filter values themselves are left as they are:
+    // they are ordinary control state, and vanilla resets them to its
+    // defaults on the next UIServerBrowser.Initialize anyway. Order relative
+    // to harmony.UnpatchSelf does not matter. Idempotent.
+    internal static void Teardown()
+    {
+        try
+        {
+            _hookedFor?.UnregisterCallback(OnSearchChanged);
+            if (_hookedMaxPing != null)
+                _hookedMaxPing.MappedValueChanged -= OnMaxPingChanged;
+            _hookedShowFull?.UnregisterValueChangedCallback(OnShowFullChanged);
+            _hookedShowEmpty?.UnregisterValueChangedCallback(OnShowEmptyChanged);
+            _hookedShowPwd?.UnregisterValueChangedCallback(OnShowPwdChanged);
+            _hookedShowModded?.UnregisterValueChangedCallback(OnShowModdedChanged);
+            _hookedShowUnreach?.UnregisterValueChangedCallback(OnShowUnreachChanged);
+        }
+        catch (Exception e) { Debug.LogWarning("[QoL] BrowserFilterPersistence teardown failed: " + e.Message); }
+        _hookedFor = null;
+        _hookedMaxPing = null;
+        _hookedShowFull = null;
+        _hookedShowEmpty = null;
+        _hookedShowPwd = null;
+        _hookedShowModded = null;
+        _hookedShowUnreach = null;
+    }
+
     [HarmonyPatch(typeof(UIServerBrowser), "HandleShown")]
     private static class ServerBrowser_Show_PersistFilters
     {
@@ -69,22 +123,25 @@ internal static class BrowserFilterPersistence
             // every open; without this guard each open would stack another
             // callback on every control.
             if (search == null || _hookedFor == search) return;
+            // A UI reload built a new control set; detach from the old one
+            // so only the live controls report to us.
+            Teardown();
             _hookedFor = search;
+            _hookedMaxPing = maxPing;
+            _hookedShowFull = showFull;
+            _hookedShowEmpty = showEmpty;
+            _hookedShowPwd = showPwd;
+            _hookedShowModded = showModded;
+            _hookedShowUnreach = showUnreach;
 
-            if (search != null)
-                search.RegisterCallback<ChangeEvent<string>>(ev => Save(c => c.browserSearch = ev.newValue ?? ""));
+            search.RegisterCallback(OnSearchChanged);
             if (maxPing != null)
-                maxPing.MappedValueChanged += v => Save(c => c.browserMaxPing = v);
-            if (showFull != null)
-                showFull.RegisterValueChangedCallback(ev => Save(c => c.browserShowFull = ev.newValue));
-            if (showEmpty != null)
-                showEmpty.RegisterValueChangedCallback(ev => Save(c => c.browserShowEmpty = ev.newValue));
-            if (showPwd != null)
-                showPwd.RegisterValueChangedCallback(ev => Save(c => c.browserShowLocked = ev.newValue));
-            if (showModded != null)
-                showModded.RegisterValueChangedCallback(ev => Save(c => c.browserShowModded = ev.newValue));
-            if (showUnreach != null)
-                showUnreach.RegisterValueChangedCallback(ev => Save(c => c.browserShowUnreachable = ev.newValue));
+                maxPing.MappedValueChanged += OnMaxPingChanged;
+            showFull?.RegisterValueChangedCallback(OnShowFullChanged);
+            showEmpty?.RegisterValueChangedCallback(OnShowEmptyChanged);
+            showPwd?.RegisterValueChangedCallback(OnShowPwdChanged);
+            showModded?.RegisterValueChangedCallback(OnShowModdedChanged);
+            showUnreach?.RegisterValueChangedCallback(OnShowUnreachChanged);
         }
         catch (Exception e) { Debug.LogWarning("[QoL] BrowserFilterPersistence apply/hook failed: " + e.Message); }
     }
