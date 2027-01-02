@@ -51,7 +51,9 @@ public static class PlayersSection
         _root.Clear();
 
         var title = new Label("Players");
-        title.AddToClassList("trl-page__title");
+        title.style.fontSize = 30;
+        title.style.color = Color.white;
+        title.style.marginBottom = 8;
         _root.Add(title);
 
         // Team + role toggles in one row
@@ -86,7 +88,10 @@ public static class PlayersSection
         _root.Add(divider);
 
         var heading = new Label($"Editing: {TeamName(_team)} {(_role == PresetRole.Goalie ? "Goalie" : "Skater")}");
-        heading.AddToClassList("trl-heading");
+        heading.style.fontSize = 24;
+        heading.style.unityFontStyleAndWeight = FontStyle.Bold;
+        heading.style.color = Color.white;
+        heading.style.marginBottom = 8;
         _root.Add(heading);
 
         RenderTeamIdentity();
@@ -435,14 +440,6 @@ public static class PlayersSection
         {
             resting = active ? new Color(0.7f, 0.7f, 0.7f) : new Color(0.25f, 0.25f, 0.25f);
             textColor = active ? Color.black : Color.white;
-        }
-
-        if (!teamColor.HasValue)
-        {
-            btn.AddToClassList("trl-segment");
-            btn.EnableInClassList("trl-segment--selected", active);
-            btn.RegisterCallback<ClickEvent>(_ => onClick());
-            return btn;
         }
 
         btn.style.backgroundColor = resting;

@@ -65,7 +65,8 @@ public static class UITools
         row.style.flexDirection = FlexDirection.Row;
         row.style.alignItems = Align.Center;
         row.style.justifyContent = Justify.SpaceBetween;
-        row.AddToClassList("trl-row");
+        row.style.marginTop = 4;
+        row.style.marginBottom = 4;
         row.AddToClassList(SettingsSearch.RowClass);
         return row;
     }
@@ -78,7 +79,17 @@ public static class UITools
         popupField.formatSelectedValueCallback = e => (e == null) ? "None" : e.Name;
         popupField.formatListItemCallback = e => e.Name;
 
-        popupField.AddToClassList("trl-dropdown");
+        popupField.style.minWidth = 400;
+        popupField.style.maxWidth = 400;
+        popupField.style.width = 400;
+        popupField.style.height = 60;
+        popupField.style.minHeight = 30;
+        popupField.style.maxHeight = 30;
+        popupField.style.fontSize = 16;
+        popupField.style.overflow = Overflow.Hidden;
+        popupField.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
+        popupField.style.color = Color.white;
+        popupField.style.paddingLeft = 10;
         StyleDropdownArrow(popupField);
         
         StylePopoverOnClick(popupField);
@@ -134,7 +145,17 @@ public static class UITools
     {
         PopupField<string> popupField = new PopupField<string>(choices, defaultValue ?? choices[0]);
 
-        popupField.AddToClassList("trl-dropdown");
+        popupField.style.minWidth = 400;
+        popupField.style.maxWidth = 400;
+        popupField.style.width = 400;
+        popupField.style.height = 60;
+        popupField.style.minHeight = 30;
+        popupField.style.maxHeight = 30;
+        popupField.style.fontSize = 16;
+        popupField.style.overflow = Overflow.Hidden;
+        popupField.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
+        popupField.style.color = Color.white;
+        popupField.style.paddingLeft = 10;
         StyleDropdownArrowGeneric(popupField);
         StylePopoverOnClick(popupField);
 
@@ -161,15 +182,61 @@ public static class UITools
         var dropdown = root.Q(className: "unity-base-dropdown");
         if (dropdown == null) return;
 
-        MenuTheme.Apply(dropdown);
-        dropdown.AddToClassList("trl-dropdown-list");
+        var containerInner = dropdown.Q(className: "unity-base-dropdown__container-inner");
+        if (containerInner != null)
+        {
+            containerInner.style.backgroundColor = new Color(47/255f, 47/255f, 47/255f, 0.9f);
+            containerInner.style.borderTopWidth = 2;
+            containerInner.style.borderBottomWidth = 2;
+            containerInner.style.borderLeftWidth = 2;
+            containerInner.style.borderRightWidth = 2;
+            containerInner.style.borderTopColor = Color.white;
+            containerInner.style.borderBottomColor = Color.white;
+            containerInner.style.borderLeftColor = Color.white;
+            containerInner.style.borderRightColor = Color.white;
+        }
+
+        dropdown.Query(className: "unity-base-dropdown__item").ForEach(item =>
+        {
+            item.style.backgroundColor = new Color(0.2f, 0.2f, 0.2f, 0.8f);
+            item.style.borderBottomWidth = 1;
+            item.style.borderBottomColor = new Color(0.3f, 0.3f, 0.3f, 0.5f);
+            item.style.paddingTop = 4;
+            item.style.paddingBottom = 4;
+            item.style.paddingLeft = 12;
+            item.style.paddingRight = 12;
+            item.style.justifyContent = Justify.Center;
+            item.style.minHeight = 24;
+
+            item.RegisterCallback<MouseEnterEvent>(evt2 =>
+            {
+                item.style.backgroundColor = Color.white;
+                var label2 = item.Q<Label>(className: "unity-base-dropdown__label");
+                if (label2 != null) label2.style.color = Color.black;
+            });
+            item.RegisterCallback<MouseLeaveEvent>(evt2 =>
+            {
+                item.style.backgroundColor = new Color(0.2f, 0.2f, 0.2f, 0.8f);
+                var label2 = item.Q<Label>(className: "unity-base-dropdown__label");
+                if (label2 != null) label2.style.color = new Color(0.9f, 0.9f, 0.9f, 1f);
+            });
+
+            var label = item.Q<Label>(className: "unity-base-dropdown__label");
+            if (label != null)
+            {
+                label.style.color = new Color(0.9f, 0.9f, 0.9f, 1f);
+                label.style.fontSize = 14;
+            }
+        });
     }
 
     public static Label CreateConfigurationLabel(string text)
     {
         Label label = new Label();
         label.text = text;
-        label.AddToClassList("trl-label");
+        label.style.fontSize = 16;
+        label.style.color = Color.white;
+        label.style.whiteSpace = WhiteSpace.Normal;
         return label;
     }
 
@@ -178,7 +245,25 @@ public static class UITools
     public static TextField CreateConfigurationTextField(string value)
     {
         var field = new TextField { value = value ?? "" };
-        field.AddToClassList("trl-text-field");
+        field.style.minHeight = 30;
+        field.style.fontSize = 16;
+        field.RegisterCallback<AttachToPanelEvent>(evt =>
+        {
+            var input = field.Q(className: "unity-base-text-field__input");
+            if (input == null) return;
+            input.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
+            input.style.color = Color.white;
+            input.style.paddingLeft = 8;
+            input.style.paddingRight = 8;
+            input.style.borderTopColor = new StyleColor(new Color(0.4f, 0.4f, 0.4f));
+            input.style.borderBottomColor = new StyleColor(new Color(0.4f, 0.4f, 0.4f));
+            input.style.borderLeftColor = new StyleColor(new Color(0.4f, 0.4f, 0.4f));
+            input.style.borderRightColor = new StyleColor(new Color(0.4f, 0.4f, 0.4f));
+            input.style.borderTopWidth = 1;
+            input.style.borderBottomWidth = 1;
+            input.style.borderLeftWidth = 1;
+            input.style.borderRightWidth = 1;
+        });
         return field;
     }
 
@@ -201,7 +286,7 @@ public static class UITools
         toggle.RegisterCallback<AttachToPanelEvent>(evt =>
         {
             var input = toggle.Q(className: "unity-toggle__input");
-            if (input == null || MenuTheme.IsThemed(toggle)) return;
+            if (input == null) return;
             input.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
             input.style.borderTopColor    = new StyleColor(new Color(0.4f, 0.4f, 0.4f));
             input.style.borderBottomColor = new StyleColor(new Color(0.4f, 0.4f, 0.4f));
@@ -221,7 +306,30 @@ public static class UITools
         slider.style.width = width;
         slider.style.minWidth = width;
         slider.style.maxWidth = width;
-        slider.AddToClassList("trl-slider");
+        slider.style.fontSize = 14;
+        slider.style.flexShrink = 1;
+        slider.style.overflow = Overflow.Hidden;
+
+        // Style the slider track with a background
+        slider.RegisterCallback<AttachToPanelEvent>(evt =>
+        {
+            var dragger = slider.Q(className: "unity-base-slider__dragger-border");
+            if (dragger != null)
+            {
+                dragger.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
+            }
+            var tracker = slider.Q(className: "unity-base-slider__tracker");
+            if (tracker != null)
+            {
+                tracker.style.backgroundColor = new StyleColor(new Color(0.25f, 0.25f, 0.25f));
+            }
+            var inputField = slider.Q(className: "unity-base-text-field__input");
+            if (inputField != null)
+            {
+                inputField.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
+                inputField.style.color = Color.white;
+            }
+        });
 
         return slider;
     }
@@ -302,7 +410,9 @@ public static class UITools
 
     public static void StyleDropdownField(DropdownField dropdown)
     {
-        dropdown.AddToClassList("trl-dropdown");
+        dropdown.style.backgroundColor = new StyleColor(new Color(0.15f, 0.15f, 0.15f));
+        dropdown.style.color = Color.white;
+        dropdown.style.paddingLeft = 10;
         StyleDropdownArrowGeneric(dropdown);
     }
 
@@ -318,28 +428,32 @@ public static class UITools
             var input = dropdown.Q(className: "unity-base-popup-field__input");
             if (input == null) return;
 
-            if (input.Q(className: "trl-dropdown__arrow") != null) return;
-            VisualElement arrow = MenuTheme.CreateIcon("arrow");
-            arrow.AddToClassList("trl-dropdown__arrow");
+            input.style.flexDirection = FlexDirection.Row;
+            input.style.justifyContent = Justify.SpaceBetween;
+            input.style.alignItems = Align.Center;
+
+            Label arrow = new Label("▼");
+            arrow.style.color = Color.white;
+            arrow.style.fontSize = 18;
+            arrow.style.marginLeft = 4;
+            arrow.style.marginRight = 8;
+            arrow.style.unityTextAlign = TextAnchor.MiddleCenter;
+            arrow.style.paddingBottom = 0;
+            arrow.style.paddingTop = 0;
+            arrow.pickingMode = PickingMode.Ignore;
             input.Add(arrow);
         });
     }
 
-    // Inside the Reskin Manager the stylesheet draws the button. Elsewhere (the game's own menus) it
-    // keeps the grey fill set by the caller and inverts on hover.
     public static void AddHoverEffectsForButton(Button button)
     {
-        button.AddToClassList("trl-button");
-        MenuTheme.ClearInlineColorsWhenThemed(button);
         button.RegisterCallback<MouseEnterEvent>(new EventCallback<MouseEnterEvent>((evt) =>
         {
-            if (MenuTheme.IsThemed(button)) return;
             button.style.backgroundColor = Color.white;
             button.style.color = Color.black;
         }));
         button.RegisterCallback<MouseLeaveEvent>(new EventCallback<MouseLeaveEvent>((evt) =>
         {
-            if (MenuTheme.IsThemed(button)) return;
             button.style.backgroundColor = new StyleColor(new Color(0.25f, 0.25f, 0.25f));
             button.style.color = Color.white;
         }));

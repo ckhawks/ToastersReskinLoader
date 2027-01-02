@@ -72,7 +72,8 @@ public static class PresetsSection
         titleRow.style.marginBottom = 8;
 
         var title = new Label("Presets");
-        title.AddToClassList("trl-page__title");
+        title.style.fontSize = 30;
+        title.style.color = Color.white;
         titleRow.Add(title);
 
         var saveBtn = new Button { text = "Save current as preset" };
@@ -442,7 +443,9 @@ public static class PresetsSection
         var toggles = new Dictionary<string, Toggle>();
 
         var title = new Label("Save preset");
-        title.AddToClassList("trl-page__title");
+        title.style.fontSize = 30;
+        title.style.color = Color.white;
+        title.style.marginBottom = 8;
         _root.Add(title);
 
         var nameRow = UITools.CreateRow();

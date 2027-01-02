@@ -67,7 +67,8 @@ public static class GoaliesSection
 
         // BLUE TEAM
         Label blueTeamTitle = new Label("Blue");
-        blueTeamTitle.AddToClassList("trl-heading");
+        blueTeamTitle.style.fontSize = 24;
+        blueTeamTitle.style.color = Color.white;
         contentScrollViewContent.Add(blueTeamTitle);
 
         CreateGoalieJerseyUI(contentScrollViewContent, "Blue", "blue", jerseyTorsos, jerseyGroins,
@@ -82,7 +83,8 @@ public static class GoaliesSection
 
         // RED TEAM
         Label redTeamTitle = new Label("Red");
-        redTeamTitle.AddToClassList("trl-heading");
+        redTeamTitle.style.fontSize = 24;
+        redTeamTitle.style.color = Color.white;
         contentScrollViewContent.Add(redTeamTitle);
 
         CreateGoalieJerseyUI(contentScrollViewContent, "Red", "red", jerseyTorsos, jerseyGroins,

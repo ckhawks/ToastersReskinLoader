@@ -75,16 +75,32 @@ internal static class SettingsSearch
 
     public static VisualElement CreateSearchBox()
     {
-        var box = MenuTheme.CreateElement("trl-search");
+        var box = new VisualElement();
+        box.style.paddingLeft = 8;
+        box.style.paddingRight = 8;
+        box.style.paddingTop = 8;
+        box.style.paddingBottom = 8;
+        box.style.backgroundColor = new StyleColor(new Color(64f / 255f, 64f / 255f, 64f / 255f, 1));
+        // Separates the pinned box from the page list scrolling under it.
+        box.style.borderBottomWidth = 1;
+        box.style.borderBottomColor = new StyleColor(new Color(0.14f, 0.14f, 0.14f));
 
         _field = UITools.CreateConfigurationTextField("");
+        _field.style.marginLeft = 0;
+        _field.style.marginRight = 0;
         box.Add(_field);
 
         // TextField has no placeholder on every Unity version the game has
         // shipped, so overlay a label while the box is empty.
         _placeholder = new Label("Search settings");
         _placeholder.pickingMode = PickingMode.Ignore;
-        _placeholder.AddToClassList("trl-search__placeholder");
+        _placeholder.style.position = Position.Absolute;
+        _placeholder.style.left = 18;
+        _placeholder.style.top = 0;
+        _placeholder.style.bottom = 0;
+        _placeholder.style.unityTextAlign = TextAnchor.MiddleLeft;
+        _placeholder.style.fontSize = 16;
+        _placeholder.style.color = new Color(1f, 1f, 1f, 0.35f);
         box.Add(_placeholder);
 
         _field.RegisterValueChangedCallback(evt =>
@@ -221,7 +237,9 @@ internal static class SettingsSearch
         ChangingRoomHelper.ShowBaseFocus();
         root.Clear();
 
-        var title = MenuTheme.CreateLabel("trl-page__title", "Search");
+        var title = new Label("Search");
+        title.style.fontSize = 30;
+        title.style.color = Color.white;
         root.Add(title);
 
         string[] terms = query.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);

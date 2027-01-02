@@ -161,29 +161,42 @@ public static class PucksSection
         previewRow.Add(previewLabel);
 
         var buttons = new Dictionary<PuckPreviewMode, Button>();
-        VisualElement modeButtons = MenuTheme.CreateElement("trl-segments");
-        previewRow.Add(modeButtons);
 
         void Restyle()
         {
             foreach (var kvp in buttons)
             {
                 bool active = kvp.Key == PuckPreview.Mode;
-                kvp.Value.EnableInClassList("trl-segment--selected", active);
+                kvp.Value.style.backgroundColor = new StyleColor(active
+                    ? new Color(0.7f, 0.7f, 0.7f)
+                    : new Color(0.25f, 0.25f, 0.25f, 0.5f));
+                kvp.Value.style.color = active ? Color.black : Color.white;
             }
         }
 
         void AddModeButton(string text, PuckPreviewMode mode)
         {
-            Button b = new Button { text = text };
-            b.AddToClassList("trl-segment");
+            Button b = new Button
+            {
+                text = text,
+                style =
+                {
+                    unityTextAlign = TextAnchor.MiddleCenter,
+                    fontSize = 14,
+                    paddingTop = 4,
+                    paddingBottom = 4,
+                    paddingLeft = 10,
+                    paddingRight = 10,
+                    marginLeft = 6,
+                }
+            };
             b.RegisterCallback<ClickEvent>(_ =>
             {
                 PuckPreview.SetMode(mode);
                 Restyle();
             });
             buttons[mode] = b;
-            modeButtons.Add(b);
+            previewRow.Add(b);
         }
 
         AddModeButton("Row", PuckPreviewMode.Row);

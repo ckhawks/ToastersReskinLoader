@@ -59,7 +59,9 @@ namespace ToasterReskinLoader.ui.sections
 
             // Title
             Label title = new Label("SELECT ARENA");
-            title.AddToClassList("trl-heading");
+            title.style.fontSize = 22;
+            title.style.color = Color.white;
+            title.style.marginBottom = 10;
             container.Add(title);
             
             // Description
