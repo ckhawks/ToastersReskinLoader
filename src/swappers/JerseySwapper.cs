@@ -173,21 +173,8 @@ public static class JerseySwapper
                 var g = ReadJerseyTexture(groinMeshRendererTexturer);
                 if (IsRealTexture(g)) originalBlueGroin = g;
             }
-
-            Texture torsoOrig = originalBlueTorsoTextures.TryGetValue(player.OwnerClientId, out var bt) ? bt : null;
-
-            if (player.Role == PlayerRole.Goalie)
-            {
-                ApplyJerseyTexture(torsoMeshRendererTexturer, ReskinProfileManager.currentProfile.blueGoalieTorso, torsoOrig);
-                ApplyJerseyTexture(groinMeshRendererTexturer, ReskinProfileManager.currentProfile.blueGoalieGroin, originalBlueGroin);
-            }
-            else
-            {
-                Plugin.LogDebug($"Setting blue skater torso to {ReskinProfileManager.currentProfile.blueSkaterTorso?.Name ?? "original"}");
-                ApplyJerseyTexture(torsoMeshRendererTexturer, ReskinProfileManager.currentProfile.blueSkaterTorso, torsoOrig);
-                ApplyJerseyTexture(groinMeshRendererTexturer, ReskinProfileManager.currentProfile.blueSkaterGroin, originalBlueGroin);
-            }
-        } else if (team == PlayerTeam.Red)
+        }
+        else
         {
             TryCacheOriginal(originalRedTorsoTextures, player.OwnerClientId, torsoMeshRendererTexturer);
             if (originalRedGroin == null)
@@ -195,19 +182,24 @@ public static class JerseySwapper
                 var g = ReadJerseyTexture(groinMeshRendererTexturer);
                 if (IsRealTexture(g)) originalRedGroin = g;
             }
+        }
 
-            Texture torsoOrig = originalRedTorsoTextures.TryGetValue(player.OwnerClientId, out var rt) ? rt : null;
+        Texture torsoOrig = team == PlayerTeam.Blue
+            ? (originalBlueTorsoTextures.TryGetValue(player.OwnerClientId, out var bt) ? bt : null)
+            : (originalRedTorsoTextures.TryGetValue(player.OwnerClientId, out var rt) ? rt : null);
+        Texture groinOrig = team == PlayerTeam.Blue ? originalBlueGroin : originalRedGroin;
 
-            if (player.Role == PlayerRole.Goalie)
-            {
-                ApplyJerseyTexture(torsoMeshRendererTexturer, ReskinProfileManager.currentProfile.redGoalieTorso, torsoOrig);
-                ApplyJerseyTexture(groinMeshRendererTexturer, ReskinProfileManager.currentProfile.redGoalieGroin, originalRedGroin);
-            }
-            else
-            {
-                ApplyJerseyTexture(torsoMeshRendererTexturer, ReskinProfileManager.currentProfile.redSkaterTorso, torsoOrig);
-                ApplyJerseyTexture(groinMeshRendererTexturer, ReskinProfileManager.currentProfile.redSkaterGroin, originalRedGroin);
-            }
+        TeamLook look = TeamLooks.For(team);
+        if (player.Role == PlayerRole.Goalie)
+        {
+            ApplyJerseyTexture(torsoMeshRendererTexturer, look.GoalieTorso, torsoOrig);
+            ApplyJerseyTexture(groinMeshRendererTexturer, look.GoalieGroin, groinOrig);
+        }
+        else
+        {
+            Plugin.LogDebug($"Setting {team} skater torso to {look.SkaterTorso?.Name ?? "original"}");
+            ApplyJerseyTexture(torsoMeshRendererTexturer, look.SkaterTorso, torsoOrig);
+            ApplyJerseyTexture(groinMeshRendererTexturer, look.SkaterGroin, groinOrig);
         }
         Plugin.LogDebug($"Set jersey for {player.Username}");
 

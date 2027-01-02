@@ -63,6 +63,12 @@ public static class ChangingRoomHelper
         return UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "locker_room";
     }
 
+    /// <summary>
+    /// The team the user actually has selected, ignoring a temporary preview override.
+    /// TeamLooks uses this so previewing a look slot does not flip the side mapping.
+    /// </summary>
+    public static PlayerTeam RealSettingsTeam => hasOverride ? savedTeam : SettingsManager.Team;
+
     // ==================== PREVIEW CONTEXT ====================
 
     /// <summary>
@@ -246,6 +252,7 @@ public static class ChangingRoomHelper
     {
         if (playerMesh.PlayerHead == null) return;
 
+        TeamLook look = TeamLooks.For(team);
         var renderers = playerMesh.PlayerHead.GetComponentsInChildren<Renderer>(true);
         foreach (var renderer in renderers)
         {
@@ -257,34 +264,24 @@ public static class ChangingRoomHelper
                 // Main goalie mask shell: "Helmet Cage & Neck Guard (Goalie)"
                 if (name.Contains("helmet") && name.Contains("goalie"))
                 {
-                    var entry = team == PlayerTeam.Blue
-                        ? ReskinProfileManager.currentProfile.blueGoalieHelmet
-                        : ReskinProfileManager.currentProfile.redGoalieHelmet;
+                    var entry = look.GoalieHelmet;
                     if (entry == null || entry.Path == null)
                     {
-                        SetMaterialColor(renderer.material, team == PlayerTeam.Blue
-                            ? ReskinProfileManager.currentProfile.blueGoalieHelmetColor
-                            : ReskinProfileManager.currentProfile.redGoalieHelmetColor);
+                        SetMaterialColor(renderer.material, look.GoalieHelmetColor);
                     }
                 }
                 // Standalone cage: "Cage"
                 else if (name == "cage")
                 {
-                    SetMaterialColor(renderer.material, team == PlayerTeam.Blue
-                        ? ReskinProfileManager.currentProfile.blueGoalieCageColor
-                        : ReskinProfileManager.currentProfile.redGoalieCageColor);
+                    SetMaterialColor(renderer.material, look.GoalieCageColor);
                 }
                 // Standalone neck guard: "Neck Guard"
                 else if (name == "neck guard")
                 {
-                    var entry = team == PlayerTeam.Blue
-                        ? ReskinProfileManager.currentProfile.blueGoalieMask
-                        : ReskinProfileManager.currentProfile.redGoalieMask;
+                    var entry = look.GoalieMask;
                     if (entry == null || entry.Path == null)
                     {
-                        SetMaterialColor(renderer.material, team == PlayerTeam.Blue
-                            ? ReskinProfileManager.currentProfile.blueGoalieMaskColor
-                            : ReskinProfileManager.currentProfile.redGoalieMaskColor);
+                        SetMaterialColor(renderer.material, look.GoalieMaskColor);
                     }
                 }
             }
@@ -293,14 +290,10 @@ public static class ChangingRoomHelper
                 // Skater helmet color (only when no custom texture)
                 if (name.Contains("helmet") && !name.Contains("cage") && !name.Contains("neck"))
                 {
-                    var entry = team == PlayerTeam.Blue
-                        ? ReskinProfileManager.currentProfile.blueSkaterHelmet
-                        : ReskinProfileManager.currentProfile.redSkaterHelmet;
+                    var entry = look.SkaterHelmet;
                     if (entry == null || entry.Path == null)
                     {
-                        SetMaterialColor(renderer.material, team == PlayerTeam.Blue
-                            ? ReskinProfileManager.currentProfile.blueSkaterHelmetColor
-                            : ReskinProfileManager.currentProfile.redSkaterHelmetColor);
+                        SetMaterialColor(renderer.material, look.SkaterHelmetColor);
                     }
                 }
             }
@@ -312,16 +305,10 @@ public static class ChangingRoomHelper
         // Leg pad default colors (when no custom texture) — applied per-pad independently
         if (playerMesh.PlayerLegPadLeft == null || playerMesh.PlayerLegPadRight == null) return;
 
-        var leftEntry = team == PlayerTeam.Blue
-            ? ReskinProfileManager.currentProfile.blueLegPadLeft
-            : ReskinProfileManager.currentProfile.redLegPadLeft;
-        var rightEntry = team == PlayerTeam.Blue
-            ? ReskinProfileManager.currentProfile.blueLegPadRight
-            : ReskinProfileManager.currentProfile.redLegPadRight;
-
-        Color padColor = team == PlayerTeam.Blue
-            ? ReskinProfileManager.currentProfile.blueLegPadDefaultColor
-            : ReskinProfileManager.currentProfile.redLegPadDefaultColor;
+        TeamLook look = TeamLooks.For(team);
+        var leftEntry = look.LegPadLeft;
+        var rightEntry = look.LegPadRight;
+        Color padColor = look.LegPadDefaultColor;
 
         if (leftEntry == null || leftEntry.Path == null)
         {
@@ -339,41 +326,12 @@ public static class ChangingRoomHelper
     private static void ApplyLetteringColor(PlayerMesh playerMesh, PlayerTeam team, PlayerRole role)
     {
         if (playerMesh.PlayerTorso == null) return;
+        if (!TeamLooks.IsSide(team)) return;
 
-        Color textColor;
-        Color outlineColor;
-        float outlineWidth;
-        if (team == PlayerTeam.Blue)
-        {
-            if (role == PlayerRole.Goalie)
-            {
-                textColor = ReskinProfileManager.currentProfile.blueGoalieLetteringColor;
-                outlineColor = ReskinProfileManager.currentProfile.blueGoalieNumberOutlineColor;
-                outlineWidth = ReskinProfileManager.currentProfile.blueGoalieNumberOutlineWidth;
-            }
-            else
-            {
-                textColor = ReskinProfileManager.currentProfile.blueSkaterLetteringColor;
-                outlineColor = ReskinProfileManager.currentProfile.blueSkaterNumberOutlineColor;
-                outlineWidth = ReskinProfileManager.currentProfile.blueSkaterNumberOutlineWidth;
-            }
-        }
-        else if (team == PlayerTeam.Red)
-        {
-            if (role == PlayerRole.Goalie)
-            {
-                textColor = ReskinProfileManager.currentProfile.redGoalieLetteringColor;
-                outlineColor = ReskinProfileManager.currentProfile.redGoalieNumberOutlineColor;
-                outlineWidth = ReskinProfileManager.currentProfile.redGoalieNumberOutlineWidth;
-            }
-            else
-            {
-                textColor = ReskinProfileManager.currentProfile.redSkaterLetteringColor;
-                outlineColor = ReskinProfileManager.currentProfile.redSkaterNumberOutlineColor;
-                outlineWidth = ReskinProfileManager.currentProfile.redSkaterNumberOutlineWidth;
-            }
-        }
-        else return;
+        TeamLook look = TeamLooks.For(team);
+        Color textColor = role == PlayerRole.Goalie ? look.GoalieLetteringColor : look.SkaterLetteringColor;
+        Color outlineColor = role == PlayerRole.Goalie ? look.GoalieNumberOutlineColor : look.SkaterNumberOutlineColor;
+        float outlineWidth = role == PlayerRole.Goalie ? look.GoalieNumberOutlineWidth : look.SkaterNumberOutlineWidth;
 
         try
         {
@@ -585,20 +543,11 @@ public static class ChangingRoomHelper
 
                 if (stickMesh == null) return;
 
-                ReskinRegistry.ReskinEntry reskinEntry = null;
-                switch (team)
-                {
-                    case PlayerTeam.Blue:
-                        reskinEntry = role == PlayerRole.Attacker
-                            ? ReskinProfileManager.currentProfile.stickAttackerBluePersonal
-                            : ReskinProfileManager.currentProfile.stickGoalieBluePersonal;
-                        break;
-                    case PlayerTeam.Red:
-                        reskinEntry = role == PlayerRole.Attacker
-                            ? ReskinProfileManager.currentProfile.stickAttackerRedPersonal
-                            : ReskinProfileManager.currentProfile.stickGoalieRedPersonal;
-                        break;
-                }
+                if (!TeamLooks.IsSide(team)) return;
+                TeamLook look = TeamLooks.For(team);
+                var reskinEntry = role == PlayerRole.Attacker
+                    ? look.StickAttackerPersonal
+                    : look.StickGoaliePersonal;
 
                 if (reskinEntry != null)
                 {

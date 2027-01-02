@@ -56,6 +56,8 @@ public static class PlayersSection
         title.style.marginBottom = 8;
         _root.Add(title);
 
+        RenderTeamLookMode();
+
         // Team + role toggles in one row
         var toggles = UITools.CreateRow();
         toggles.style.flexWrap = Wrap.Wrap;
@@ -63,9 +65,9 @@ public static class PlayersSection
         var teamLabel = UITools.CreateConfigurationLabel("Team:");
         teamLabel.style.width = 55;
         toggles.Add(teamLabel);
-        toggles.Add(MakeToggleButton(TeamName(PresetTeam.Blue), _team == PresetTeam.Blue,
+        toggles.Add(MakeToggleButton(TeamTabLabel(PresetTeam.Blue), _team == PresetTeam.Blue,
             EffectiveTeamColor(PresetTeam.Blue), () => { _team = PresetTeam.Blue; Render(); }));
-        toggles.Add(MakeToggleButton(TeamName(PresetTeam.Red), _team == PresetTeam.Red,
+        toggles.Add(MakeToggleButton(TeamTabLabel(PresetTeam.Red), _team == PresetTeam.Red,
             EffectiveTeamColor(PresetTeam.Red), () => { _team = PresetTeam.Red; Render(); }));
 
         var roleLabel = UITools.CreateConfigurationLabel("Role:");
@@ -126,6 +128,69 @@ public static class PlayersSection
         Preview();
     }
 
+    private static void RenderTeamLookMode()
+    {
+        bool follow = TeamLooks.FollowMySide;
+
+        _root.Add(SubHeading("Team looks",
+            "Keep the two looks on Blue and Red, or make the first look yours on whichever side you play."));
+
+        var row = UITools.CreateConfigurationRow();
+        row.Add(UITools.CreateConfigurationLabel("My team look follows my side"));
+        var toggle = UITools.CreateConfigurationCheckbox(follow);
+        toggle.RegisterValueChangedCallback(evt =>
+        {
+            var cfg = ToasterReskinLoader.core.Settings.Current;
+            if (cfg == null) return;
+            cfg.enableTeamLooksFollowSide = evt.newValue;
+            ToasterReskinLoader.core.Settings.Save();
+            TeamLooks.RefreshNow();
+            Toast("Team looks", evt.newValue
+                ? "Your team look now follows whichever side you play on."
+                : "Blue and Red looks stay on their game sides.");
+            Render();
+        });
+        row.Add(toggle);
+        _root.Add(row);
+
+        var info = UITools.CreateConfigurationLabel(BuildMappingText());
+        info.style.whiteSpace = WhiteSpace.Normal;
+        info.style.fontSize = 12;
+        info.style.color = new Color(0.7f, 0.7f, 0.7f);
+        info.style.marginTop = 4;
+        _root.Add(info);
+
+        var note = UITools.CreateConfigurationLabel(
+            "Only changes what you see. Other players still see their own team settings.");
+        note.style.whiteSpace = WhiteSpace.Normal;
+        note.style.fontSize = 12;
+        note.style.color = new Color(0.55f, 0.55f, 0.55f);
+        note.style.marginTop = 2;
+        note.style.marginBottom = 4;
+        _root.Add(note);
+    }
+
+    private static string BuildMappingText()
+    {
+        if (!TeamLooks.FollowMySide)
+            return $"Blue side wears {TeamName(PresetTeam.Blue)} · Red side wears {TeamName(PresetTeam.Red)}.";
+
+        var mySide = TeamLooks.RealSide;
+        if (!TeamLooks.IsSide(mySide))
+            return "Your side isn't known yet (spectating). Looks stay on Blue/Red until you join a team.";
+
+        var otherSide = TeamLooks.Opposite(mySide);
+        var mySlot = TeamLooks.SlotFor(mySide);
+        var otherSlot = TeamLooks.Opposite(mySlot);
+        return $"{SideLabel(mySide)} (your side) wears {TeamName(ToPresetTeam(mySlot))} · {SideLabel(otherSide)} wears {TeamName(ToPresetTeam(otherSlot))}.";
+    }
+
+    private static PresetTeam ToPresetTeam(PlayerTeam team)
+        => team == PlayerTeam.Red ? PresetTeam.Red : PresetTeam.Blue;
+
+    private static string SideLabel(PlayerTeam team)
+        => team == PlayerTeam.Blue ? "Blue side" : team == PlayerTeam.Red ? "Red side" : team.ToString();
+
     // Team-level identity (name + custom color) — shared by both roles, part of the
     // shareable reskin profile.
     private static void RenderTeamIdentity()
@@ -133,7 +198,7 @@ public static class PlayersSection
         var profile = ReskinProfileManager.currentProfile;
         bool blue = _team == PresetTeam.Blue;
 
-        _root.Add(SubHeading("Team identity", "Shared by both roles — name and custom UI color for this team."));
+        _root.Add(SubHeading("Team identity", "Shared by both roles — name and custom UI color for this look."));
 
         var nameRow = UITools.CreateConfigurationRow();
         nameRow.Add(UITools.CreateConfigurationLabel("Team name"));
@@ -454,12 +519,30 @@ public static class PlayersSection
         return btn;
     }
 
-    private static string TeamName(PresetTeam team)
+    private static string RawTeamName(PresetTeam team)
     {
         var profile = ReskinProfileManager.currentProfile;
-        if (team == PresetTeam.Blue)
-            return string.IsNullOrWhiteSpace(profile.blueTeamName) ? "Blue" : profile.blueTeamName;
-        return string.IsNullOrWhiteSpace(profile.redTeamName) ? "Red" : profile.redTeamName;
+        string name = team == PresetTeam.Blue ? profile.blueTeamName : profile.redTeamName;
+        return string.IsNullOrWhiteSpace(name) ? null : name;
+    }
+
+    private static string TeamName(PresetTeam team)
+    {
+        string raw = RawTeamName(team);
+        if (raw != null) return raw;
+        if (TeamLooks.FollowMySide)
+            return team == PresetTeam.Blue ? "My team" : "Opponent";
+        return team == PresetTeam.Blue ? "Blue" : "Red";
+    }
+
+    private static string TeamTabLabel(PresetTeam team)
+    {
+        string raw = RawTeamName(team);
+        if (!TeamLooks.FollowMySide)
+            return raw ?? (team == PresetTeam.Blue ? "Blue" : "Red");
+
+        string role = team == PresetTeam.Blue ? "My team" : "Opponent";
+        return raw == null ? role : $"{raw} · {role}";
     }
 
     private static PlayerTeam ToPlayerTeam(PresetTeam t) => t == PresetTeam.Red ? PlayerTeam.Red : PlayerTeam.Blue;
@@ -467,7 +550,8 @@ public static class PlayersSection
 
     private static void Preview()
     {
-        ChangingRoomHelper.SetPreviewContext(ToPlayerTeam(_team), ToPlayerRole(_role));
+        PlayerTeam actualSide = TeamLooks.ActualSideForSlot(ToPlayerTeam(_team));
+        ChangingRoomHelper.SetPreviewContext(actualSide, ToPlayerRole(_role));
         ChangingRoomHelper.RefreshPreview();
     }
 
@@ -489,8 +573,12 @@ public static class PlayersSection
         }
         catch { /* PlayerRegistry may not be ready */ }
 
-        if (team == PlayerTeam.Blue) _team = PresetTeam.Blue;
-        else if (team == PlayerTeam.Red) _team = PresetTeam.Red;
+        if (TeamLooks.IsSide(team))
+        {
+            PlayerTeam slot = TeamLooks.SlotFor(team);
+            if (slot == PlayerTeam.Red) _team = PresetTeam.Red;
+            else _team = PresetTeam.Blue;
+        }
         _role = role == PlayerRole.Goalie ? PresetRole.Goalie : PresetRole.Skater;
     }
 

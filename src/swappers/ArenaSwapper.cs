@@ -627,7 +627,6 @@ public static class ArenaSwapper
         try
         {
             var goals = Object.FindObjectsByType(typeof(Goal));
-            var profile = ReskinProfileManager.currentProfile;
 
             foreach (Object obj in goals)
             {
@@ -650,12 +649,11 @@ public static class ArenaSwapper
                 else if (!isBlue && _originalRedGoalFrameColor == null)
                     _originalRedGoalFrameColor = mr.material.GetColor("_BaseColor");
 
-                bool teamEnabled = isBlue
-                    ? TeamColorSwapper.IsEnabled(PlayerTeam.Blue)
-                    : TeamColorSwapper.IsEnabled(PlayerTeam.Red);
-                if (teamEnabled)
+                Color? colorOverride = TeamColorSwapper.GetOverrideColor(
+                    isBlue ? PlayerTeam.Blue : PlayerTeam.Red);
+                if (colorOverride.HasValue)
                 {
-                    Color color = isBlue ? profile.blueTeamColor : profile.redTeamColor;
+                    Color color = colorOverride.Value;
                     mr.material.SetColor("_BaseColor", color);
                     mr.material.SetColor("_Color", color);
                 }

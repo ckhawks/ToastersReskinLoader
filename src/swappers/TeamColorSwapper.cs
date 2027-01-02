@@ -29,28 +29,28 @@ public static class TeamColorSwapper
     /// </summary>
     public static Color? GetOverrideColor(PlayerTeam team)
     {
-        var profile = ReskinProfileManager.currentProfile;
-        if (profile == null || !IsEnabled(team)) return null;
+        if (ReskinProfileManager.currentProfile == null) return null;
         // After a runtime disable, anything still holding a callback into us (row hover
         // handlers, already-scheduled styling) must fall back to vanilla.
         if (RuntimeRevert.IsTornDown) return null;
-
-        return team switch
-        {
-            PlayerTeam.Blue => profile.blueTeamColor,
-            PlayerTeam.Red => profile.redTeamColor,
-            _ => null
-        };
+        if (!TeamLooks.IsSide(team)) return null;
+        TeamLook look = TeamLooks.For(team);
+        if (!look.TeamColorEnabled) return null;
+        return look.TeamColor;
     }
 
     /// <summary>Whether the user's custom color is enabled for this team (per-team toggle).</summary>
     public static bool IsEnabled(PlayerTeam team)
     {
-        var p = ReskinProfileManager.currentProfile;
-        if (p == null) return false;
-        return team == PlayerTeam.Blue ? p.blueTeamColorEnabled
-             : team == PlayerTeam.Red ? p.redTeamColorEnabled
-             : false;
+        if (!TeamLooks.IsSide(team)) return false;
+        return TeamLooks.For(team).TeamColorEnabled;
+    }
+
+    private static string SideLabel(PlayerTeam team)
+    {
+        if (team == PlayerTeam.Blue) return "BLUE SIDE";
+        if (team == PlayerTeam.Red) return "RED SIDE";
+        return team.ToString().ToUpperInvariant();
     }
 
     /// <summary>
@@ -517,12 +517,30 @@ public static class TeamColorSwapper
                 var teamSelect = __instance;
                 if (teamSelect == null) return;
 
-                var profile = ReskinProfileManager.currentProfile;
-                if (profile == null) return;
-
                 var blueBtn = (Button)_blueButtonField?.GetValue(teamSelect);
                 var redBtn = (Button)_redButtonField?.GetValue(teamSelect);
 
+                if (TeamLooks.FollowMySide)
+                {
+                    // These buttons choose a game side, so keep them side-first and stable:
+                    // custom identities move with the player and would flip when a side is picked.
+                    if (blueBtn != null)
+                    {
+                        blueBtn.schedule.Execute(() => { blueBtn.style.backgroundColor = StyleKeyword.Null; });
+                        var blueNameLabel = blueBtn.Q<Label>("NameLabel");
+                        if (blueNameLabel != null) blueNameLabel.text = "TEAM BLUE";
+                    }
+                    if (redBtn != null)
+                    {
+                        redBtn.schedule.Execute(() => { redBtn.style.backgroundColor = StyleKeyword.Null; });
+                        var redNameLabel = redBtn.Q<Label>("NameLabel");
+                        if (redNameLabel != null) redNameLabel.text = "TEAM RED";
+                    }
+                    return;
+                }
+
+                TeamLook blueLook = TeamLooks.ForSlot(PlayerTeam.Blue);
+                TeamLook redLook = TeamLooks.ForSlot(PlayerTeam.Red);
                 // Player counts on team buttons are native (UITeamSelect.StyleTeamCounts
                 // shows a separate CountLabel), so we only override the team name/color.
                 //
@@ -530,16 +548,16 @@ public static class TeamColorSwapper
                 // Label named "NameLabel" (alongside "CountLabel"), rather than on the
                 // Button's own text. Setting Button.text draws extra text overlapping the
                 // NameLabel, so retarget the NameLabel child instead.
-                string blueName = !string.IsNullOrEmpty(profile.blueTeamName)
-                    ? profile.blueTeamName : "TEAM BLUE";
-                string redName = !string.IsNullOrEmpty(profile.redTeamName)
-                    ? profile.redTeamName : "TEAM RED";
+                string blueName = !string.IsNullOrEmpty(blueLook.TeamName)
+                    ? blueLook.TeamName : "TEAM BLUE";
+                string redName = !string.IsNullOrEmpty(redLook.TeamName)
+                    ? redLook.TeamName : "TEAM RED";
 
                 if (blueBtn != null)
                 {
-                    if (IsEnabled(PlayerTeam.Blue))
+                    if (blueLook.TeamColorEnabled)
                     {
-                        var bc = profile.blueTeamColor;
+                        var bc = blueLook.TeamColor;
                         blueBtn.schedule.Execute(() =>
                         {
                             if (RuntimeRevert.IsTornDown) return;
@@ -551,9 +569,9 @@ public static class TeamColorSwapper
                 }
                 if (redBtn != null)
                 {
-                    if (IsEnabled(PlayerTeam.Red))
+                    if (redLook.TeamColorEnabled)
                     {
-                        var rc = profile.redTeamColor;
+                        var rc = redLook.TeamColor;
                         redBtn.schedule.Execute(() =>
                         {
                             if (RuntimeRevert.IsTornDown) return;
@@ -601,10 +619,14 @@ public static class TeamColorSwapper
 
                 // Custom team name in header
                 string customName = null;
-                if (team == PlayerTeam.Blue && !string.IsNullOrEmpty(profile.blueTeamName))
-                    customName = profile.blueTeamName;
-                else if (team == PlayerTeam.Red && !string.IsNullOrEmpty(profile.redTeamName))
-                    customName = profile.redTeamName;
+                if (TeamLooks.IsSide(team))
+                {
+                    string identity = TeamLooks.For(team).TeamName;
+                    if (!string.IsNullOrEmpty(identity))
+                        customName = TeamLooks.FollowMySide
+                            ? $"{identity} ({SideLabel(team)})"
+                            : identity;
+                }
 
                 if (customName != null)
                 {
@@ -636,18 +658,22 @@ public static class TeamColorSwapper
         {
             try
             {
-                var profile = ReskinProfileManager.currentProfile;
-                if (profile == null || !IsEnabled(team)) return;
-
+                Color? overrideColor = GetOverrideColor(team);
                 if (team == PlayerTeam.Blue)
                 {
                     var label = (Label)BlueScoreLabelField?.GetValue(__instance);
-                    if (label != null) label.style.color = profile.blueTeamColor;
+                    if (label != null)
+                        label.style.color = overrideColor.HasValue
+                            ? new StyleColor(overrideColor.Value)
+                            : StyleKeyword.Null;
                 }
                 else if (team == PlayerTeam.Red)
                 {
                     var label = (Label)RedScoreLabelField?.GetValue(__instance);
-                    if (label != null) label.style.color = profile.redTeamColor;
+                    if (label != null)
+                        label.style.color = overrideColor.HasValue
+                            ? new StyleColor(overrideColor.Value)
+                            : StyleKeyword.Null;
                 }
             }
             catch (Exception e)
@@ -698,24 +724,30 @@ public static class TeamColorSwapper
             {
                 if (!chatMessage.IsSystem) return;
 
-                var profile = ReskinProfileManager.currentProfile;
-                if (profile == null || (!IsEnabled(PlayerTeam.Blue) && !IsEnabled(PlayerTeam.Red))) return;
+                Color? blueOverride = GetOverrideColor(PlayerTeam.Blue);
+                Color? redOverride = GetOverrideColor(PlayerTeam.Red);
+                if (!blueOverride.HasValue && !redOverride.HasValue) return;
 
                 string content = chatMessage.Content.ToString();
                 bool changed = false;
 
-                string blueHex = ColorToHex(profile.blueTeamColor);
-                string redHex = ColorToHex(profile.redTeamColor);
-
-                if (IsEnabled(PlayerTeam.Blue) && content.Contains(DEFAULT_BLUE_HEX, StringComparison.OrdinalIgnoreCase) && blueHex != DEFAULT_BLUE_HEX)
+                if (blueOverride.HasValue)
                 {
-                    content = content.Replace(DEFAULT_BLUE_HEX, blueHex, StringComparison.OrdinalIgnoreCase);
-                    changed = true;
+                    string blueHex = ColorToHex(blueOverride.Value);
+                    if (content.Contains(DEFAULT_BLUE_HEX, StringComparison.OrdinalIgnoreCase) && blueHex != DEFAULT_BLUE_HEX)
+                    {
+                        content = content.Replace(DEFAULT_BLUE_HEX, blueHex, StringComparison.OrdinalIgnoreCase);
+                        changed = true;
+                    }
                 }
-                if (IsEnabled(PlayerTeam.Red) && content.Contains(DEFAULT_RED_HEX, StringComparison.OrdinalIgnoreCase) && redHex != DEFAULT_RED_HEX)
+                if (redOverride.HasValue)
                 {
-                    content = content.Replace(DEFAULT_RED_HEX, redHex, StringComparison.OrdinalIgnoreCase);
-                    changed = true;
+                    string redHex = ColorToHex(redOverride.Value);
+                    if (content.Contains(DEFAULT_RED_HEX, StringComparison.OrdinalIgnoreCase) && redHex != DEFAULT_RED_HEX)
+                    {
+                        content = content.Replace(DEFAULT_RED_HEX, redHex, StringComparison.OrdinalIgnoreCase);
+                        changed = true;
+                    }
                 }
 
                 if (changed)
