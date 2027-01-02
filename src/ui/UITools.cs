@@ -303,6 +303,13 @@ public static class UITools
         slider.value = value;
         slider.direction = SliderDirection.Horizontal;
         slider.showInputField = true;
+        StyleConfigurationSlider(slider, width);
+        return slider;
+    }
+
+    // Keep Slider and SliderInt controls aligned, including their numeric inputs.
+    internal static void StyleConfigurationSlider(VisualElement slider, float width)
+    {
         slider.style.width = width;
         slider.style.minWidth = width;
         slider.style.maxWidth = width;
@@ -330,8 +337,6 @@ public static class UITools
                 inputField.style.color = Color.white;
             }
         });
-
-        return slider;
     }
 
     // How long after the last value change a slider waits before writing the profile.

@@ -162,8 +162,6 @@ public static class PlayerCustomizationSection
         // -- XP / Level Bar --
         AddXpBar(contentScrollViewContent);
 
-        AddVoicePitch(contentScrollViewContent);
-
         // Controls container — disabled when in-game
         VisualElement controlsContainer = new VisualElement();
         if (!inMenu)
@@ -279,14 +277,17 @@ public static class PlayerCustomizationSection
         AddColorPicker(controlsContainer, "Custom Hair Color", GenderSwapper.HAIR_COLORS, selectedHairColor,
             color => { selectedHairColor = color; ApplyToLockerRoom(); });
 
+        // Keep voice pitch available in a match, outside the menu-only controls.
+        AddVoicePitch(contentScrollViewContent);
+
         // -- Hair Style (TODO) --
-        AddSectionLabel(controlsContainer, "Hair Style");
+        AddSectionLabel(contentScrollViewContent, "Hair Style");
         Label hairTodo = new Label("Coming soon - hair style customization is not yet available.");
         hairTodo.style.fontSize = 14;
         hairTodo.style.color = new Color(0.5f, 0.5f, 0.5f);
         hairTodo.style.whiteSpace = WhiteSpace.Normal;
         hairTodo.style.marginTop = 4;
-        controlsContainer.Add(hairTodo);
+        contentScrollViewContent.Add(hairTodo);
 
         // Initial apply to locker room preview
         if (inMenu)
@@ -376,31 +377,23 @@ public static class PlayerCustomizationSection
         {
             name = "trl-grunt-pitch",
             value = PlayerGrunts.Selection,
+            showInputField = true,
             tooltip = "Lower or raise your player's impact grunts in semitones. Voice chat is unchanged."
         };
-        slider.style.flexGrow = 1;
-        slider.style.minWidth = 100;
-        slider.style.minHeight = 28;
-        slider.style.marginLeft = 12;
-        slider.style.marginRight = 8;
+        UITools.StyleConfigurationSlider(slider, 300);
         row.Add(slider);
-        var value = UITools.CreateConfigurationLabel("");
-        value.style.minWidth = 62;
-        value.style.unityTextAlign = TextAnchor.MiddleCenter;
-        row.Add(value);
 
-        const string hint = "Release to preview locally. Players with updated TRL hear your pitch on impact.";
+        const string hint = "Release to preview your grunt. Set to 0 for the original pitch.";
         var note = new Label(hint);
         note.style.whiteSpace = WhiteSpace.Normal;
         note.style.fontSize = 13;
         note.style.color = new Color(.75f, .75f, .75f);
 
-        void UpdateLabel() => value.text = slider.value == 0 ? "Default" : slider.value.ToString("+0;-0") + " st";
-        void Play() => note.text = PlayerGrunts.Preview(slider.value) ? hint : "Grunt preview unavailable.";
         void Commit()
         {
+            if (slider.value == PlayerGrunts.Selection) return;
             PlayerGrunts.Select(slider.value);
-            Play();
+            note.text = PlayerGrunts.Preview(slider.value) ? hint : "Grunt preview unavailable.";
         }
 
         // The dragger consumes pointer-up before it bubbles back to the slider.
@@ -424,17 +417,9 @@ public static class PlayerCustomizationSection
         slider.RegisterCallback<DetachFromPanelEvent>(_ => dragging = false);
         slider.RegisterValueChangedCallback(_ =>
         {
-            UpdateLabel();
-            if (!dragging) Commit(); // Keyboard navigation.
+            if (!dragging) Commit(); // Keyboard navigation or numeric input.
         });
-        UpdateLabel();
 
-        var play = new Button(Play) { text = "Play" };
-        var reset = new Button(() => slider.value = 0) { text = "Reset" };
-        UITools.StyleConfigButton(play);
-        UITools.StyleConfigButton(reset);
-        row.Add(play);
-        row.Add(reset);
         parent.Add(row);
         parent.Add(note);
     }
