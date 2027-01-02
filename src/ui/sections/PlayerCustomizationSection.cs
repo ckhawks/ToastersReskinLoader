@@ -370,7 +370,7 @@ public static class PlayerCustomizationSection
 
     private static void AddVoicePitch(VisualElement parent)
     {
-        AddSectionLabel(parent, "Impact grunts");
+        const string hint = "Adjust grunt pitch in semitones. Release to preview. Set to 0 for the original pitch. Voice chat is unchanged.";
         var row = UITools.CreateConfigurationRow();
         row.Add(UITools.CreateConfigurationLabel("Voice pitch"));
         var slider = new SliderInt(-GruntPitch.Range, GruntPitch.Range)
@@ -378,22 +378,16 @@ public static class PlayerCustomizationSection
             name = "trl-grunt-pitch",
             value = PlayerGrunts.Selection,
             showInputField = true,
-            tooltip = "Lower or raise your player's impact grunts in semitones. Voice chat is unchanged."
+            tooltip = hint
         };
         UITools.StyleConfigurationSlider(slider, 300);
         row.Add(slider);
-
-        const string hint = "Release to preview your grunt. Set to 0 for the original pitch.";
-        var note = new Label(hint);
-        note.style.whiteSpace = WhiteSpace.Normal;
-        note.style.fontSize = 13;
-        note.style.color = new Color(.75f, .75f, .75f);
 
         void Commit()
         {
             if (slider.value == PlayerGrunts.Selection) return;
             PlayerGrunts.Select(slider.value);
-            note.text = PlayerGrunts.Preview(slider.value) ? hint : "Grunt preview unavailable.";
+            slider.tooltip = PlayerGrunts.Preview(slider.value) ? hint : "Grunt preview unavailable. " + hint;
         }
 
         // The dragger consumes pointer-up before it bubbles back to the slider.
@@ -421,7 +415,6 @@ public static class PlayerCustomizationSection
         });
 
         parent.Add(row);
-        parent.Add(note);
     }
 
     private static void AddSectionLabel(VisualElement parent, string text)
