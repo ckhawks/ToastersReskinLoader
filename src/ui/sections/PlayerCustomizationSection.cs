@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ToasterReskinLoader.api;
+using ToasterReskinLoader.audio;
 using ToasterReskinLoader.swappers;
 using ToasterReskinLoader.ui;
 using UnityEngine;
@@ -139,7 +140,7 @@ public static class PlayerCustomizationSection
         Label description = new Label();
         description.text = inMenu
             ? "Customize your player's appearance. These settings are synced to other players."
-            : "Appearance customization can only be changed from the main menu.";
+            : "You can change voice pitch here. Edit your player's look from the main menu.";
         description.style.fontSize = 14;
         description.style.color = new Color(0.7f, 0.7f, 0.7f);
         description.style.whiteSpace = WhiteSpace.Normal;
@@ -276,14 +277,17 @@ public static class PlayerCustomizationSection
         AddColorPicker(controlsContainer, "Custom Hair Color", GenderSwapper.HAIR_COLORS, selectedHairColor,
             color => { selectedHairColor = color; ApplyToLockerRoom(); });
 
+        // Keep voice pitch available in a match, outside the menu-only controls.
+        AddVoicePitch(contentScrollViewContent);
+
         // -- Hair Style (TODO) --
-        AddSectionLabel(controlsContainer, "Hair Style");
+        AddSectionLabel(contentScrollViewContent, "Hair Style");
         Label hairTodo = new Label("Coming soon - hair style customization is not yet available.");
         hairTodo.style.fontSize = 14;
         hairTodo.style.color = new Color(0.5f, 0.5f, 0.5f);
         hairTodo.style.whiteSpace = WhiteSpace.Normal;
         hairTodo.style.marginTop = 4;
-        controlsContainer.Add(hairTodo);
+        contentScrollViewContent.Add(hairTodo);
 
         // Initial apply to locker room preview
         if (inMenu)
@@ -362,6 +366,55 @@ public static class PlayerCustomizationSection
         for (int i = 0; i < ids.Length; i++)
             if (ids[i] == id) return names[i];
         return "None";
+    }
+
+    private static void AddVoicePitch(VisualElement parent)
+    {
+        const string hint = "Adjust grunt pitch in semitones. Release to preview. Set to 0 for the original pitch. Voice chat is unchanged.";
+        var row = UITools.CreateConfigurationRow();
+        row.Add(UITools.CreateConfigurationLabel("Voice pitch"));
+        var slider = new SliderInt(-GruntPitch.Range, GruntPitch.Range)
+        {
+            name = "trl-grunt-pitch",
+            value = PlayerGrunts.Selection,
+            showInputField = true,
+            tooltip = hint
+        };
+        UITools.StyleConfigurationSlider(slider, 300);
+        row.Add(slider);
+
+        void Commit()
+        {
+            if (slider.value == PlayerGrunts.Selection) return;
+            PlayerGrunts.Select(slider.value);
+            slider.tooltip = PlayerGrunts.Preview(slider.value) ? hint : "Grunt preview unavailable. " + hint;
+        }
+
+        // The dragger consumes pointer-up before it bubbles back to the slider.
+        // Capture-out covers a release off the track. Both can fire for one drag.
+        bool dragging = false;
+        void Released()
+        {
+            if (!dragging) return;
+            dragging = false;
+            Commit();
+        }
+        slider.RegisterCallback<PointerDownEvent>(evt =>
+        {
+            if (evt.button == 0) dragging = true;
+        }, TrickleDown.TrickleDown);
+        slider.RegisterCallback<PointerUpEvent>(evt =>
+        {
+            if (evt.button == 0) Released();
+        }, TrickleDown.TrickleDown);
+        slider.RegisterCallback<PointerCaptureOutEvent>(_ => Released(), TrickleDown.TrickleDown);
+        slider.RegisterCallback<DetachFromPanelEvent>(_ => dragging = false);
+        slider.RegisterValueChangedCallback(_ =>
+        {
+            if (!dragging) Commit(); // Keyboard navigation or numeric input.
+        });
+
+        parent.Add(row);
     }
 
     private static void AddSectionLabel(VisualElement parent, string text)
