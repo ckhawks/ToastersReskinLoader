@@ -144,6 +144,7 @@ public class Plugin : IPuckPlugin
                 SafeInit("Emotes", ToasterReskinLoader.emotes.EmoteRuntime.Setup);
                 SafeInit("SurveyPrompt", ToasterReskinLoader.survey.SurveyPrompt.Initialize);
                 core.TickDriver.Bootstrap();
+                SafeInit("PlayerGrunts", audio.PlayerGrunts.Initialize);
 
                 // Apply the persisted color grade (counteracts the B1153+ gray/
                 // washed-out look). No-ops cheaply when the user hasn't enabled it.
@@ -239,6 +240,7 @@ public class Plugin : IPuckPlugin
             // paths (ApplyCustomizations, UpdateServerRow, sort/filter, chat repaint),
             // so our postfixes must be gone first or they would re-apply TRL's changes.
             SafeTeardown("Harmony", harmony.UnpatchSelf);
+            SafeTeardown("PlayerGrunts", audio.PlayerGrunts.Teardown);
 
             SafeTeardown("Emotes", ToasterReskinLoader.emotes.EmoteRuntime.Teardown);
 

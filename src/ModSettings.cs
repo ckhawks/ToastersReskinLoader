@@ -12,6 +12,7 @@ public class ModSettings
     public bool ShowOtherPlayersHats { get; set; } = true;
     public bool ShowNonNaturalSkinTones { get; set; } = true;
     public bool ShowLevelUpNotifications { get; set; } = true;
+    public int GruntPitchSemitones { get; set; }
 
     // When true, TRL shares the player's equipped reskins with the puckstats usage
     // backend (anonymous aggregate ranking of which reskins get used). Turning it off

@@ -7,6 +7,7 @@
 
   <!-- Only pure helpers with no Unity types are linked in here. -->
   <ItemGroup>
+    <Compile Include="..\src\audio\GruntPitch.cs" Link="audio\GruntPitch.cs" />
     <Compile Include="..\src\emotes\ChatEmoteFormatter.cs" Link="emotes\ChatEmoteFormatter.cs" />
     <Compile Include="..\src\emotes\EmoteSearch.cs" Link="emotes\EmoteSearch.cs" />
     <Compile Include="..\src\survey\SurveyPromptRules.cs" Link="survey\SurveyPromptRules.cs" />

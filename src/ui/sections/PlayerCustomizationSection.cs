@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ToasterReskinLoader.api;
+using ToasterReskinLoader.audio;
 using ToasterReskinLoader.swappers;
 using ToasterReskinLoader.ui;
 using UnityEngine;
@@ -139,7 +140,7 @@ public static class PlayerCustomizationSection
         Label description = new Label();
         description.text = inMenu
             ? "Customize your player's appearance. These settings are synced to other players."
-            : "Appearance customization can only be changed from the main menu.";
+            : "You can change voice pitch here. Edit your player's look from the main menu.";
         description.style.fontSize = 14;
         description.style.color = new Color(0.7f, 0.7f, 0.7f);
         description.style.whiteSpace = WhiteSpace.Normal;
@@ -160,6 +161,8 @@ public static class PlayerCustomizationSection
 
         // -- XP / Level Bar --
         AddXpBar(contentScrollViewContent);
+
+        AddVoicePitch(contentScrollViewContent);
 
         // Controls container — disabled when in-game
         VisualElement controlsContainer = new VisualElement();
@@ -362,6 +365,78 @@ public static class PlayerCustomizationSection
         for (int i = 0; i < ids.Length; i++)
             if (ids[i] == id) return names[i];
         return "None";
+    }
+
+    private static void AddVoicePitch(VisualElement parent)
+    {
+        AddSectionLabel(parent, "Impact grunts");
+        var row = UITools.CreateConfigurationRow();
+        row.Add(UITools.CreateConfigurationLabel("Voice pitch"));
+        var slider = new SliderInt(-GruntPitch.Range, GruntPitch.Range)
+        {
+            name = "trl-grunt-pitch",
+            value = PlayerGrunts.Selection,
+            tooltip = "Lower or raise your player's impact grunts in semitones. Voice chat is unchanged."
+        };
+        slider.style.flexGrow = 1;
+        slider.style.minWidth = 100;
+        slider.style.minHeight = 28;
+        slider.style.marginLeft = 12;
+        slider.style.marginRight = 8;
+        row.Add(slider);
+        var value = UITools.CreateConfigurationLabel("");
+        value.style.minWidth = 62;
+        value.style.unityTextAlign = TextAnchor.MiddleCenter;
+        row.Add(value);
+
+        const string hint = "Release to preview locally. Players with updated TRL hear your pitch on impact.";
+        var note = new Label(hint);
+        note.style.whiteSpace = WhiteSpace.Normal;
+        note.style.fontSize = 13;
+        note.style.color = new Color(.75f, .75f, .75f);
+
+        void UpdateLabel() => value.text = slider.value == 0 ? "Default" : slider.value.ToString("+0;-0") + " st";
+        void Play() => note.text = PlayerGrunts.Preview(slider.value) ? hint : "Grunt preview unavailable.";
+        void Commit()
+        {
+            PlayerGrunts.Select(slider.value);
+            Play();
+        }
+
+        // The dragger consumes pointer-up before it bubbles back to the slider.
+        // Capture-out covers a release off the track. Both can fire for one drag.
+        bool dragging = false;
+        void Released()
+        {
+            if (!dragging) return;
+            dragging = false;
+            Commit();
+        }
+        slider.RegisterCallback<PointerDownEvent>(evt =>
+        {
+            if (evt.button == 0) dragging = true;
+        }, TrickleDown.TrickleDown);
+        slider.RegisterCallback<PointerUpEvent>(evt =>
+        {
+            if (evt.button == 0) Released();
+        }, TrickleDown.TrickleDown);
+        slider.RegisterCallback<PointerCaptureOutEvent>(_ => Released(), TrickleDown.TrickleDown);
+        slider.RegisterCallback<DetachFromPanelEvent>(_ => dragging = false);
+        slider.RegisterValueChangedCallback(_ =>
+        {
+            UpdateLabel();
+            if (!dragging) Commit(); // Keyboard navigation.
+        });
+        UpdateLabel();
+
+        var play = new Button(Play) { text = "Play" };
+        var reset = new Button(() => slider.value = 0) { text = "Reset" };
+        UITools.StyleConfigButton(play);
+        UITools.StyleConfigButton(reset);
+        row.Add(play);
+        row.Add(reset);
+        parent.Add(row);
+        parent.Add(note);
     }
 
     private static void AddSectionLabel(VisualElement parent, string text)

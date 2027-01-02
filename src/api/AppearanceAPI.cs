@@ -403,7 +403,7 @@ public static class AppearanceAPI
     /// Checks if the given player is a replay clone of the local player.
     /// Replay players have their OwnerClientId offset by 1337 from the original.
     /// </summary>
-    private static bool IsReplayOfLocalPlayer(Player player)
+    internal static bool IsReplayOfLocalPlayer(Player player)
     {
         if (!player.IsReplay) return false;
         var local = PlayerRegistry.LocalPlayer;
@@ -414,7 +414,7 @@ public static class AppearanceAPI
     /// Resolves the SteamId to use for appearance lookups.
     /// For replay players, finds the original player via the clientId - 1337 offset.
     /// </summary>
-    private static string ResolveSteamIdForPlayer(Player player)
+    internal static string ResolveSteamIdForPlayer(Player player)
     {
         if (!player.IsReplay)
             return player.SteamId;
