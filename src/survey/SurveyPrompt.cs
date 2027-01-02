@@ -265,7 +265,7 @@ public class SurveyPromptView : UIView
     private static Button CreateButton(string text, Action onClick)
     {
         var button = new Button(onClick) { text = text };
-        button.AddToClassList("trl-button");
+        UITools.AddHoverEffectsForButton(button);
         button.style.marginTop = 0;
         button.style.marginBottom = 0;
         return button;

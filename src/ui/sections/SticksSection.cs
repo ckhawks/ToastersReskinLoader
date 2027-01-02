@@ -24,8 +24,7 @@ public static class SticksSection
         // Attacker section
         var attackerStickReskins = ReskinRegistry.GetReskinChoices("stick_attacker", out var unchangedAttacker);
         Label attackerSticksTitle = new Label("Skater");
-        attackerSticksTitle.style.fontSize = 24;
-        attackerSticksTitle.style.color = Color.white;
+        attackerSticksTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(attackerSticksTitle);
 
         UITools.AddReskinDropdownRow(contentScrollViewContent, "Blue personal", attackerStickReskins,
@@ -40,8 +39,7 @@ public static class SticksSection
         // Goalie section
         var goalieStickReskins = ReskinRegistry.GetReskinChoices("stick_goalie", out var unchangedGoalie);
         Label goalieSticksTitle = new Label("Goalie");
-        goalieSticksTitle.style.fontSize = 24;
-        goalieSticksTitle.style.color = Color.white;
+        goalieSticksTitle.AddToClassList("trl-heading");
         contentScrollViewContent.Add(goalieSticksTitle);
 
         UITools.AddReskinDropdownRow(contentScrollViewContent, "Blue personal", goalieStickReskins,

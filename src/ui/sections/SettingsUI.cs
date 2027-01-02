@@ -16,11 +16,8 @@ internal static class SettingsUI
 {
     public static void Header(VisualElement parent, string text)
     {
-        var h = new Label($"<b>{text}</b>");
-        h.style.fontSize = 20;
-        h.style.color = Color.white;
-        h.style.marginTop = 4;
-        h.style.marginBottom = 8;
+        var h = new Label(text);
+        h.AddToClassList("trl-heading");
         h.AddToClassList(SettingsSearch.HeaderClass);
         parent.Add(h);
     }
@@ -30,11 +27,8 @@ internal static class SettingsUI
     // "Sticks" keep their context.
     public static void SubHeader(VisualElement parent, string text)
     {
-        var h = new Label($"<b>{text}</b>");
-        h.style.fontSize = 17;
-        h.style.color = Color.white;
-        h.style.marginTop = 4;
-        h.style.marginBottom = 6;
+        var h = new Label(text);
+        h.AddToClassList("trl-subheading");
         h.AddToClassList(SettingsSearch.SubHeaderClass);
         parent.Add(h);
     }
@@ -42,10 +36,7 @@ internal static class SettingsUI
     public static void Note(VisualElement parent, string text)
     {
         var n = UITools.CreateConfigurationLabel(text);
-        n.style.marginBottom = 8;
-        n.style.fontSize = 13;
-        n.style.color = new Color(0.7f, 0.7f, 0.7f);
-        n.style.whiteSpace = WhiteSpace.Normal;
+        n.AddToClassList("trl-note");
         n.AddToClassList(SettingsSearch.NoteClass);
         parent.Add(n);
     }
@@ -53,10 +44,7 @@ internal static class SettingsUI
     public static void Separator(VisualElement parent)
     {
         var sep = new VisualElement();
-        sep.style.height = 1;
-        sep.style.backgroundColor = new Color(0.4f, 0.4f, 0.4f);
-        sep.style.marginTop = 16;
-        sep.style.marginBottom = 16;
+        sep.AddToClassList("trl-separator");
         parent.Add(sep);
     }
 

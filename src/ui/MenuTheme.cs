@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 
 namespace ToasterReskinLoader.ui;
 
-// The survey card's look. Everything inside the card is styled by Trl.uss, which ships inside
+// The Reskin Manager's look. Everything inside the window is styled by Trl.uss, which ships inside
 // the DLL as an asset bundle built from tools/ui-assets.
 public static class MenuTheme
 {
